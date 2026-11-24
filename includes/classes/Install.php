@@ -7,6 +7,8 @@
 
 namespace PoweredCache;
 
+use PoweredCache\Async\CachePreloader;
+use PoweredCache\Async\FullPreload;
 use const PoweredCache\Constants\DB_VERSION_OPTION_NAME;
 use const PoweredCache\Constants\SETTING_OPTION;
 
@@ -51,8 +53,14 @@ class Install {
 			return;
 		}
 
-		if ( version_compare( get_option( DB_VERSION_OPTION_NAME ), POWERED_CACHE_DB_VERSION, '<' ) ) {
+		$network_wide    = POWERED_CACHE_IS_NETWORK;
+		$current_version = $network_wide ? get_site_option( DB_VERSION_OPTION_NAME ) : get_option( DB_VERSION_OPTION_NAME );
+		if ( version_compare( $current_version, POWERED_CACHE_DB_VERSION, '<' ) ) {
 			$this->install();
+			$current_version = $network_wide ? get_site_option( DB_VERSION_OPTION_NAME ) : get_option( DB_VERSION_OPTION_NAME );
+			if ( version_compare( $current_version, POWERED_CACHE_DB_VERSION, '<' ) ) {
+				return;
+			}
 			/**
 			 * Fires after plugin update.
 			 *
@@ -94,13 +102,17 @@ class Install {
 	 * Upgrade routine for network wide activation
 	 */
 	public function maybe_upgrade_network_wide() {
-		if ( version_compare( get_site_option( DB_VERSION_OPTION_NAME ), POWERED_CACHE_DB_VERSION, '<' ) ) {
+		$current_version = get_site_option( DB_VERSION_OPTION_NAME );
+		if ( version_compare( $current_version, POWERED_CACHE_DB_VERSION, '<' ) ) {
 			$this->upgrade_30( true );
 			$this->upgrade_32( true );
 			$this->upgrade_33( true );
 			$this->upgrade_34( true );
 			$this->upgrade_40( true );
 
+			if ( ! $this->upgrade_41( $current_version, true ) ) {
+				return;
+			}
 			\PoweredCache\Utils\log( sprintf( '[Networkwide] Upgrade DB version: %s', POWERED_CACHE_DB_VERSION ) );
 			update_site_option( DB_VERSION_OPTION_NAME, POWERED_CACHE_DB_VERSION );
 		}
@@ -110,7 +122,8 @@ class Install {
 	 * Upgrade routine
 	 */
 	public function maybe_upgrade() {
-		if ( version_compare( get_option( DB_VERSION_OPTION_NAME ), POWERED_CACHE_DB_VERSION, '<' ) ) {
+		$current_version = get_option( DB_VERSION_OPTION_NAME );
+		if ( version_compare( $current_version, POWERED_CACHE_DB_VERSION, '<' ) ) {
 			\PoweredCache\Utils\log( sprintf( 'Upgrade DB version: %s', POWERED_CACHE_DB_VERSION ) );
 			$this->maybe_migrate_from_1x();
 			$this->upgrade_30();
@@ -119,6 +132,9 @@ class Install {
 			$this->upgrade_34();
 			$this->upgrade_40();
 
+			if ( ! $this->upgrade_41( $current_version ) ) {
+				return;
+			}
 			update_option( DB_VERSION_OPTION_NAME, POWERED_CACHE_DB_VERSION );
 		}
 	}
@@ -273,6 +289,85 @@ class Install {
 		$this->save_settings( SettingsRepository::migrate_legacy_settings( $settings ), $network_wide );
 
 		\PoweredCache\Utils\log( 'Upgraded to version 4.0' );
+	}
+
+	/**
+	 * Replace pending legacy preload jobs with a run managed by the full preloader.
+	 *
+	 * @param string|false $current_version Stored database version.
+	 * @param bool         $network_wide Whether to clean legacy jobs across the network.
+	 * @return bool Whether the queue migration can be marked complete.
+	 */
+	protected function upgrade_41( $current_version, $network_wide = false ) {
+		if ( ! $current_version || version_compare( $current_version, '4.1', '>=' ) ) {
+			return true;
+		}
+		if ( ! function_exists( 'as_unschedule_all_actions' ) || ( class_exists( '\ActionScheduler', false ) && ! \ActionScheduler::is_initialized() ) ) {
+			return false;
+		}
+
+		if ( $network_wide ) {
+			$offset     = 0;
+			$batch_size = 100;
+			do {
+				$sites = get_sites(
+					[
+						'network_id' => get_current_network_id(),
+						'fields'     => 'ids',
+						'orderby'    => 'id',
+						'order'      => 'ASC',
+						'number'     => $batch_size,
+						'offset'     => $offset,
+					]
+				);
+				foreach ( $sites as $site_id ) {
+					switch_to_blog( $site_id );
+					try {
+						if ( ! $this->cancel_legacy_preload_actions() ) {
+							return false;
+						}
+					} finally {
+						restore_current_blog();
+					}
+				}
+				$offset        += $batch_size;
+				$has_more_sites = count( $sites ) === $batch_size;
+			} while ( $has_more_sites );
+		} elseif ( ! $this->cancel_legacy_preload_actions() ) {
+			return false;
+		}
+
+		$settings = \PoweredCache\Utils\get_settings();
+		if ( ! empty( $settings['enable_page_cache'] ) && ! empty( $settings['enable_cache_preload'] ) && 'automatic' === ( $settings['preload_full_mode'] ?? 'automatic' ) ) {
+			return FullPreload::start( '', true );
+		}
+		return true;
+	}
+
+	/**
+	 * Cancel pending legacy preload actions on the current site.
+	 *
+	 * @return bool Whether the scheduler store was available for cleanup.
+	 */
+	private function cancel_legacy_preload_actions() {
+		global $wpdb;
+
+		if ( isset( $wpdb->actionscheduler_actions ) && class_exists( '\ActionScheduler', false ) && \ActionScheduler::store() instanceof \ActionScheduler_DBStore ) {
+			// Switching to a site does not install its queue tables if it has never used Action Scheduler.
+			$table = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->actionscheduler_actions ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
+			if ( $wpdb->last_error ) {
+				return false;
+			}
+			if ( ! $table ) {
+				return true;
+			}
+		}
+
+		foreach ( [ CachePreloader::ACTION_HOOK, 'powered_cache_sitemap_preload', 'powered_cache_sitemap_preload_pages' ] as $hook ) {
+			as_unschedule_all_actions( $hook );
+			as_unschedule_all_actions( $hook . '_complete' );
+		}
+		return true;
 	}
 
 	/**
