@@ -257,6 +257,54 @@ class Preloader_Tests extends TestCase {
 	}
 
 	/**
+	 * Full runs can observe response status with a bounded and validated request.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider preload_request_origins
+	 *
+	 * @param string $url Request URL.
+	 * @param bool   $validate Whether to apply WordPress safe URL validation.
+	 */
+	public function test_full_preload_http_request_is_bounded( $url, $validate ) {
+		\WP_Mock::userFunction( 'get_home_url', [ 'return' => 'http://dev.test:8081' ] );
+		\WP_Mock::userFunction( 'wp_parse_url', [ 'return' => static function ( $value ) {
+			return parse_url( $value );
+		} ] );
+		\WP_Mock::userFunction( 'esc_url_raw', [ 'return_arg' => 0 ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+		\WP_Mock::userFunction( 'wp_parse_args', [ 'return' => static function ( $args, $defaults ) {
+			return array_replace( $defaults, $args );
+		} ] );
+		\WP_Mock::userFunction( 'wp_remote_get', [ 'return' => function ( $target, $args ) use ( $url, $validate ) {
+			$this->assertSame( $url, $target );
+			$this->assertTrue( $args['blocking'] );
+			$this->assertEquals( 2, $args['timeout'] );
+			$this->assertSame( 0, $args['redirection'] );
+			$this->assertSame( 4096, $args['limit_response_size'] );
+			$this->assertSame( $validate, $args['reject_unsafe_urls'] );
+			$this->assertTrue( $args['sslverify'] );
+			return [ 'response' => [ 'code' => 503 ] ];
+		} ] );
+		$this->assertSame( [ 'response' => [ 'code' => 503 ] ], Preloader::preload_request( $url, [ 'timeout' => 30 ], 2 ) );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * Full preload request origin cases.
+	 *
+	 * @return array
+	 */
+	public function preload_request_origins() {
+		return [
+			'configured local origin' => [ 'http://dev.test:8081/page', false ],
+			'different port'          => [ 'http://dev.test:8082/page', true ],
+			'different host'          => [ 'https://translated.test/page', true ],
+			'URL credentials'         => [ 'http://user:pass@dev.test:8081/page', true ],
+		];
+	}
+
+	/**
 	 * Expiry sweeps only enqueue warming when the existing preload work has drained.
 	 *
 	 * @runInSeparateProcess

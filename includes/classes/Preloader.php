@@ -220,16 +220,14 @@ class Preloader {
 	 * @return array
 	 */
 	public function prepare_preload_home_urls() {
-		$urls = [];
+		// Use the canonical URL for the first request.
+		$urls = [ trailingslashit( get_home_url() ) ];
 		foreach ( [ 'page_on_front', 'page_for_posts' ] as $option ) {
 			$page_id = get_option( $option );
 			if ( $page_id ) {
 				$urls[] = get_permalink( $page_id );
 			}
 		}
-
-		// Preload requests do not follow redirects in non-blocking mode.
-		$urls[] = trailingslashit( get_home_url() );
 
 		return $urls;
 	}
@@ -865,12 +863,13 @@ class Preloader {
 	/**
 	 * Make preload request
 	 *
-	 * @param string $url  Target URL
-	 * @param array  $args request args
+	 * @param string   $url Target URL.
+	 * @param array    $args Request arguments.
+	 * @param int|null $timeout Maximum time to wait for a full-preload response.
 	 *
 	 * @return array|\WP_Error
 	 */
-	public static function preload_request( $url, $args = [] ) {
+	public static function preload_request( $url, $args = [], $timeout = null ) {
 
 		/**
 		 * Filters args of preload requests.
@@ -885,14 +884,24 @@ class Preloader {
 		$request_args = apply_filters(
 			'powered_cache_preload_url_request_args',
 			[
-				'timeout'    => 0.01,
-				'blocking'   => false,
+				'timeout'    => $timeout ?? 0.01,
+				'blocking'   => null !== $timeout,
 				'user-agent' => 'Powered Cache Preloader',
-				'sslverify'  => false,
+				'sslverify'  => null !== $timeout,
 			]
 		);
 
-		$args = wp_parse_args( $args, $request_args );
+		$args        = wp_parse_args( $args, $request_args );
+		$request_url = esc_url_raw( $url );
+		if ( null !== $timeout ) {
+			$same_origin                 = self::is_home_origin( $request_url );
+			$args['blocking']           = true;
+			$args['timeout']            = min( $timeout, max( 1, (float) ( $args['timeout'] ?? $timeout ) ) );
+			$args['redirection']        = 0;
+			$args['limit_response_size'] = 4096;
+			$args['reject_unsafe_urls']  = ! $same_origin || ! empty( $args['reject_unsafe_urls'] );
+			$args['sslverify']           = ! $same_origin || ( $args['sslverify'] ?? true );
+		}
 
 		/**
 		 * Fires before doing preload HTTP request.
@@ -908,7 +917,28 @@ class Preloader {
 
 		\PoweredCache\Utils\log( sprintf( 'Processing..: %s', $url ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
 
-		return wp_remote_get( esc_url_raw( $url ), $args );
+		return wp_remote_get( $request_url, $args );
+	}
+
+	/**
+	 * Match the configured site origin, including its scheme and effective port.
+	 *
+	 * @param string $url Request URL.
+	 * @return bool
+	 */
+	private static function is_home_origin( $url ) {
+		$target = wp_parse_url( $url );
+		$home   = wp_parse_url( get_home_url() );
+		if ( ! isset( $target['host'], $target['scheme'], $home['host'], $home['scheme'] ) || isset( $target['user'] ) || isset( $target['pass'] ) ) {
+			return false;
+		}
+		$scheme       = strtolower( $target['scheme'] );
+		$default_port = 'https' === $scheme ? 443 : 80;
+
+		// The configured origin may use a private address on development and intranet sites.
+		return strtolower( $home['scheme'] ) === $scheme
+			&& 0 === strcasecmp( $target['host'], $home['host'] )
+			&& ( $target['port'] ?? $default_port ) === ( $home['port'] ?? $default_port );
 	}
 
 	/**

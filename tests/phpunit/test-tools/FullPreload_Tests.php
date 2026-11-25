@@ -257,24 +257,41 @@ class FullPreload_Tests extends TestCase {
 				return true;
 			}
 		);
-		$warmed      = [];
-		$fail_http   = true;
-		$failed_http = [];
-		$request_times = [];
+		$warmed          = [];
+		$fail_http       = true;
+		$failed_http     = [];
+		$request_times   = [];
+		$already_cached  = end( $urls );
+		$from_map        = 'https://example.test/es/mapa';
+		$cache_files     = [ $already_cached => true ];
+		\WP_Mock::userFunction( 'wp_remote_retrieve_response_code', [ 'return' => static function ( $response ) {
+			return $response['response']['code'];
+		} ] );
+		\WP_Mock::userFunction( 'wp_remote_retrieve_header', [ 'return' => static function ( $response, $header ) {
+			return $response['headers'][ $header ] ?? '';
+		} ] );
 		$warm   = \Patchwork\redefine(
 			Preloader::class . '::preload_request',
-			static function ( $url ) use ( &$warmed, &$fail_http, &$failed_http, &$request_times, &$clock, &$other_action_ready ) {
+			function ( $url, $args, $timeout ) use ( &$warmed, &$fail_http, &$failed_http, &$request_times, &$clock, &$other_action_ready, &$cache_files, $from_map ) {
+				$this->assertGreaterThanOrEqual( 1, $timeout );
+				$this->assertLessThanOrEqual( 3, $timeout );
 				$request_times[] = $clock;
 				if ( $fail_http ) {
 					$fail_http     = false;
 					$failed_http[] = $url;
-					return [ 'response' => [ 'code' => 503 ] ];
+					return [
+						'response' => [ 'code' => 429 ],
+						'headers'  => [ 'retry-after' => '25' ],
+					];
 				}
 				$warmed[] = $url;
+				if ( $url !== $from_map ) {
+					$cache_files[ $url ] = true;
+				}
 				if ( 1 === count( $warmed ) ) {
 					$other_action_ready = true;
 				}
-				return [];
+				return [ 'response' => [ 'code' => 200 ] ];
 			}
 		);
 		$continue = \Patchwork\redefine(
@@ -290,12 +307,13 @@ class FullPreload_Tests extends TestCase {
 			}
 		);
 		$translated = 'https://example.test/es/inicio';
-		$from_map   = 'https://example.test/es/mapa';
 		$sitemap    = 'https://example.test/sitemap.xml';
 		\WP_Mock::onFilter( 'populate_preload_queue_urls' )->with( $urls, 'es' )->reply( array_merge( [ $translated ], $urls ) );
 		\WP_Mock::onFilter( 'powered_cache_full_preload_sitemaps' )->with( [] )->reply( [ $sitemap ] );
 		\WP_Mock::onFilter( 'powered_cache_full_preload_read_sitemap' )->with( false, $sitemap, 0 )->reply( [ 'urls' => [ $from_map ] ] );
-		\WP_Mock::userFunction( 'PoweredCache\Utils\is_url_cached', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\is_url_cached', [ 'return' => static function ( $url ) use ( &$cache_files ) {
+			return isset( $cache_files[ $url ] );
+		} ] );
 
 		try {
 			$this->assertFalse( FullPreload::start( '', true ) );
@@ -352,7 +370,7 @@ class FullPreload_Tests extends TestCase {
 			$this->assertSame( [ $translated ], $failed_http );
 			$this->assertCount( 4, $retry_delays );
 			$this->assertGreaterThanOrEqual( 59, $retry_delays[0] );
-			$this->assertGreaterThanOrEqual( 14, $retry_delays[1] );
+			$this->assertGreaterThanOrEqual( 25, $retry_delays[1] );
 			$this->assertEquals( 2, $retry_delays[2] ); // Yield to the other scheduled action.
 			$this->assertEquals( 2, $retry_delays[3] ); // The sitemap fetch is a separate step.
 			$this->assertTrue( $yielded_to_other_action );
@@ -362,12 +380,21 @@ class FullPreload_Tests extends TestCase {
 			for ( $index = 1; $index < $request_count; ++$index ) {
 				$this->assertGreaterThanOrEqual( 2, $request_times[ $index ] - $request_times[ $index - 1 ] );
 			}
-			$this->assertSame( array_merge( [ $translated ], $urls, [ $from_map ] ), $warmed );
-			$this->assertSame( [], $options );
+			$this->assertSame( array_merge( [ $translated ], array_slice( $urls, 0, -1 ), [ $from_map ] ), $warmed );
+			$this->assertSame(
+				[
+					'finished_at' => (int) $clock,
+					'warmed'      => count( $urls ),
+					'cached'      => 1,
+					'unconfirmed' => 1,
+				],
+				FullPreload::get_last_run()
+			);
+			$this->assertSame( [ 'powered_cache_full_preload_last_run' ], array_keys( $options ) );
 			$this->assertFalse( $recovery );
 			$log = implode( "\n", $log_messages );
 			$this->assertStringContainsString( 'Full preload some-run step 0 (home): Started on demand or on schedule.', $log );
-			$this->assertMatchesRegularExpression( '/Full preload some-run step \d+ \(warm\): Page request failed \(HTTP 503\)\. Retrying after 15 seconds\./', $log );
+			$this->assertMatchesRegularExpression( '/Full preload some-run step \d+ \(warm\): Page request failed \(HTTP 429\)\. Retrying after 25 seconds\./', $log );
 			$this->assertMatchesRegularExpression( '/Full preload some-run step \d+ \(warm\): Yielded to other scheduled actions\./', $log );
 			$this->assertMatchesRegularExpression( '/Full preload some-run step \d+ \(warm\): Finished processing the run\./', $log );
 			$this->assertConditionsMet();
@@ -379,6 +406,115 @@ class FullPreload_Tests extends TestCase {
 			\Patchwork\restore( $interval );
 			$GLOBALS['wpdb'] = $previous_db;
 		}
+	}
+
+	/**
+	 * Warm the homepage ahead of post discovery while preserving whole-list filtering.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider homepage_filter_states
+	 *
+	 * @param bool $has_filter Whether a plugin filters the entire URL list.
+	 */
+	public function test_homepage_warming_order( $has_filter ) {
+		$homepage = 'https://example.test/';
+		$options  = [];
+		$clock    = 1800000000.0;
+		$is_cached = false;
+		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'homepage-run' ] );
+		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
+		\WP_Mock::userFunction( 'has_filter', [ 'return' => $has_filter ] );
+		\WP_Mock::userFunction( 'get_option', [ 'return' => static function ( $name, $default ) use ( &$options ) {
+			return $options[ $name ] ?? $default;
+		} ] );
+		\WP_Mock::userFunction( 'update_option', [ 'return' => static function ( $name, $value ) use ( &$options ) {
+			$options[ $name ] = $value;
+			return true;
+		} ] );
+		\WP_Mock::userFunction( 'absint', [ 'return_arg' => 0 ] );
+		\WP_Mock::userFunction( 'is_wp_error', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'wp_remote_retrieve_response_code', [ 'return' => 200 ] );
+		\WP_Mock::userFunction( 'PoweredCache\Async\microtime', [ 'return' => static function () use ( &$clock ) {
+			return $clock;
+		} ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\is_url_cached', [ 'return' => static function () use ( &$is_cached ) {
+			return $is_cached;
+		} ] );
+
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturn( [ $homepage, $homepage ] );
+		$preloader->shouldReceive( 'should_preload_url' )->times( $has_filter ? 0 : 1 )->with( $homepage )->andReturn( true );
+		$preloader->shouldReceive( 'prepare_public_posts_page' )->once()->with( 0, 50, 0 )->andReturn( [] );
+		$patches = [
+			\Patchwork\redefine( Preloader::class . '::factory', static function () use ( $preloader ) {
+				return $preloader;
+			} ),
+			\Patchwork\redefine( Async\CachePreloader::class . '::should_continue', function () {
+				return true;
+			} ),
+			\Patchwork\redefine( Preloader::class . '::get_request_interval', static function ( $delay ) {
+				return $delay;
+			} ),
+			\Patchwork\redefine( Preloader::class . '::preload_request', function ( $url, $args, $timeout ) use ( $homepage, &$clock, &$is_cached ) {
+				$this->assertSame( $homepage, $url );
+				$this->assertSame( 3, $timeout );
+				$clock += 2;
+				$is_cached = true;
+				return [ 'response' => [ 'code' => 200 ] ];
+			} ),
+		];
+
+		try {
+			$new_state = new \ReflectionMethod( FullPreload::class, 'new_state' );
+			$advance   = new \ReflectionMethod( FullPreload::class, 'advance' );
+			if ( PHP_VERSION_ID < 80100 ) {
+				$new_state->setAccessible( true );
+				$advance->setAccessible( true );
+			}
+			$state = $new_state->invoke( null, '', false );
+			$state['results'] = [
+				'warmed'      => 0,
+				'cached'      => 0,
+				'unconfirmed' => 0,
+			];
+			$settings = [
+				'preload_homepage'         => true,
+				'preload_public_posts'     => true,
+				'preload_request_interval' => 2,
+				'gzip_compression'         => false,
+			];
+			$state    = $advance->invoke( null, $state, $settings );
+			$this->assertSame( $has_filter ? 'posts' : 'warm_home', $state['phase'] );
+			$this->assertFalse( $is_cached );
+			if ( ! $has_filter ) {
+				$state = $advance->invoke( null, $state, $settings );
+				$this->assertTrue( $is_cached );
+				$this->assertSame( 'posts', $state['phase'] );
+				$this->assertSame( 1, $state['results']['warmed'] );
+				$this->assertSame( $clock + 6, $state['due'] );
+			}
+			$state = $advance->invoke( null, $state, $settings );
+			$this->assertSame( 'terms', $state['phase'] );
+			$this->assertSame( ! $has_filter, $is_cached );
+			$this->assertConditionsMet();
+		} finally {
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
+		}
+	}
+
+	/**
+	 * URL list filtering cases.
+	 *
+	 * @return array
+	 */
+	public function homepage_filter_states() {
+		return [
+			'canonical homepage' => [ false ],
+			'filtered URL list'   => [ true ],
+		];
 	}
 
 	/**

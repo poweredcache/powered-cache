@@ -23,12 +23,16 @@ class FullPreload {
 	private const RECOVERY_HOOK         = 'powered_cache_recover_full_preload';
 	private const START_HOOK            = 'powered_cache_start_full_preload';
 	private const STATE_OPTION          = 'powered_cache_full_preload_state';
+	private const LAST_RUN_OPTION       = 'powered_cache_full_preload_last_run';
 	private const URLS_OPTION           = 'powered_cache_full_preload_urls';
 	private const CHUNKS_PREFIX         = 'powered_cache_full_preload_chunk_';
 	private const CHUNK_SIZE            = 50;
 	private const STORED_CHUNK_SIZE     = 250;
 	private const MAX_REQUESTS_PER_STEP = 4;
+	private const PAGE_REQUEST_TIMEOUT  = 3;
+	private const SLOW_PAGE_SECONDS     = 1.5;
 	private const PAGE_RETRY_DELAY      = 15;
+	private const MAX_RETRY_AFTER       = 300;
 	private const INLINE_DELAY          = 5;
 	private const WARM_TIME_BUDGET      = 10;
 	private const RECOVERY_TIME         = 60;
@@ -150,13 +154,31 @@ class FullPreload {
 
 	/**
 	 * Remove full-preload state and cron events when the plugin is disabled.
+	 *
+	 * @param bool $uninstall Whether to remove the saved result too.
 	 */
-	public static function deactivate() {
+	public static function deactivate( $uninstall = false ) {
 		self::on_scheduler_site(
-			static function () {
+			static function () use ( $uninstall ) {
 				self::cancel();
 				wp_clear_scheduled_hook( self::DAILY_HOOK );
 				wp_unschedule_hook( self::START_HOOK );
+				if ( $uninstall ) {
+					delete_option( self::LAST_RUN_OPTION );
+				}
+			}
+		);
+	}
+
+	/**
+	 * Return the last completed run on the scheduler site.
+	 *
+	 * @return array
+	 */
+	public static function get_last_run() {
+		return self::on_scheduler_site(
+			static function () {
+				return (array) get_option( self::LAST_RUN_OPTION, [] );
 			}
 		);
 	}
@@ -262,12 +284,17 @@ class FullPreload {
 					// Older versions saved one URL list. Rebuild using the saved run settings.
 					$state = self::reset_source( $state );
 				}
+				$state['results'] = $state['results'] ?? [
+					'warmed'      => 0,
+					'cached'      => 0,
+					'unconfirmed' => 0,
+				];
 				$checkpoint = $state;
 				$state      = self::advance( $state, $settings );
-				if ( ! $state ) {
-					$previous = get_option( self::STATE_OPTION, [] );
+				if ( 'complete' === $state['phase'] ) {
 					self::log_run( $checkpoint, 'Finished processing the run.' );
-					if ( ! empty( $previous['restart'] ) && self::can_run( $settings, true ) ) {
+					update_option( self::LAST_RUN_OPTION, [ 'finished_at' => time() ] + $state['results'], false );
+					if ( ! empty( $state['restart'] ) && self::can_run( $settings, true ) ) {
 						$state = self::new_state( '', true );
 					} else {
 						self::clear_run();
@@ -306,7 +333,8 @@ class FullPreload {
 			$site_id = POWERED_CACHE_IS_NETWORK ? self::site_at_offset( $state['site'] ) : (int) get_current_blog_id();
 		}
 		if ( ! $site_id ) {
-			return [];
+			$state['phase'] = 'complete';
+			return $state;
 		}
 
 		$state['blog_id'] = $site_id;
@@ -317,7 +345,8 @@ class FullPreload {
 
 		// Chunk options belong to the scheduler site, even when warming another site.
 		$urls = [];
-		if ( 'warm' === $state['phase'] && $state['chunk'] < $state['chunks'] ) {
+		$warming = in_array( $state['phase'], [ 'warm_home', 'warm' ], true );
+		if ( $warming && $state['chunk'] < $state['chunks'] ) {
 			$urls = self::read_chunk( $state, $state['chunk'] );
 			if ( ! isset( $urls[ $state['offset'] ] ) ) {
 				return self::recover_source( $state );
@@ -338,7 +367,7 @@ class FullPreload {
 			switch_to_blog( $site_id );
 		}
 		try {
-			if ( 'warm' === $state['phase'] ) {
+			if ( $warming ) {
 				return self::warm( $state, $urls, $settings );
 			}
 			list( $state, $found ) = self::discover( $state, $urls, $settings, ! $switched );
@@ -375,7 +404,7 @@ class FullPreload {
 	 */
 	private static function reset_source( array $state ) {
 		$fresh = self::new_state( $state['language'], $state['automatic'] );
-		$fresh = array_replace( $fresh, array_intersect_key( $state, array_flip( [ 'id', 'step', 'site', 'blog_id', 'restart', 'has_warmed', 'chunk_slot', 'sitemaps', 'seen' ] ) ) );
+		$fresh = array_replace( $fresh, array_intersect_key( $state, array_flip( [ 'id', 'step', 'site', 'blog_id', 'restart', 'has_warmed', 'chunk_slot', 'sitemaps', 'seen', 'results' ] ) ) );
 		$fresh = self::reset_chunks( $fresh );
 		if ( ! empty( $state['sitemap_url'] ) ) {
 			array_unshift( $fresh['sitemaps'], $state['sitemap_url'] );
@@ -450,14 +479,16 @@ class FullPreload {
 	 * @return array
 	 */
 	private static function discover( array $state, array $urls, array $settings, $include_sitemaps ) {
-		$preloader = Preloader::factory();
-		$offset    = $state['offset'];
-		$found     = [];
+		$preloader   = Preloader::factory();
+		$offset      = $state['offset'];
+		$found       = [];
+		$filter_urls = has_filter( 'populate_preload_queue_urls' );
 
 		switch ( $state['phase'] ) {
 			case 'home':
 				$found             = ! empty( $settings['preload_homepage'] ) ? $preloader->prepare_preload_home_urls() : [];
-				$state['phase']    = 'posts';
+				// Whole-list filters can replace or remove the canonical homepage.
+				$state['phase']    = $found && ! $filter_urls ? 'warm_home' : 'posts';
 				$state['sitemaps'] = $include_sitemaps && ! empty( $settings['enable_sitemap_preload'] )
 					? array_values( array_unique( apply_filters( 'powered_cache_full_preload_sitemaps', [] ) ) ) : [];
 				break;
@@ -496,7 +527,7 @@ class FullPreload {
 				if ( $include_sitemaps && ! empty( $settings['enable_sitemap_preload'] ) && ! has_filter( 'powered_cache_full_preload_sitemaps' ) && ! empty( $settings['enable_cache_preload'] ) && function_exists( '\\PoweredCachePremium\\Utils\\preload_sitemap' ) ) {
 					\PoweredCachePremium\Utils\preload_sitemap();
 				}
-				if ( has_filter( 'populate_preload_queue_urls' ) ) {
+				if ( $filter_urls ) {
 					$state = self::reset_chunks( $state );
 					$found = self::unique_urls( $preloader->filter_preload_urls( $urls, $state['language'] ) );
 				}
@@ -505,7 +536,7 @@ class FullPreload {
 				return self::discover_sitemap( $state );
 		}
 
-		return [ $state, has_filter( 'populate_preload_queue_urls' ) ? $found : self::unique_urls( $found ) ];
+		return [ $state, $filter_urls ? $found : self::unique_urls( $found ) ];
 	}
 
 	/**
@@ -560,46 +591,42 @@ class FullPreload {
 		for ( $i = 0; $i < self::CHUNK_SIZE && isset( $urls[ $state['offset'] ] ) && microtime( true ) < $deadline; ++$i ) {
 			$url     = $urls[ $state['offset'] ];
 			$variant = $mobile && $state['mobile'];
-			if ( $preloader->should_preload_url( $url ) && ! is_url_cached( $url, $variant, $settings['gzip_compression'] ) ) {
-				$now   = microtime( true );
-				$delay = $state['due'] - $now;
-				if ( $requests >= self::MAX_REQUESTS_PER_STEP || $delay > self::INLINE_DELAY || max( $now, $state['due'] ) >= $deadline ) {
-					break;
-				}
-				if ( ( $requests || $delay > 0 ) && self::has_due_non_preload_actions() ) {
-					return self::yield_step( $state );
-				}
-				if ( $delay > 0 ) {
-					// Keep short pacing delays inside the batch so minute-based runners can keep working.
-					$seconds = (int) $delay;
-					time_nanosleep( $seconds, (int) ( ( $delay - $seconds ) * 1000000000 ) );
-					if ( self::has_due_non_preload_actions() ) {
+			if ( $preloader->should_preload_url( $url ) ) {
+				if ( is_url_cached( $url, $variant, $settings['gzip_compression'], true ) ) {
+					++$state['results']['cached'];
+				} else {
+					$now   = microtime( true );
+					$delay = $state['due'] - $now;
+					if ( $requests >= self::MAX_REQUESTS_PER_STEP || $delay > self::INLINE_DELAY || max( $now, $state['due'] ) + 1 > $deadline ) {
+						break;
+					}
+					if ( ( $requests || $delay > 0 ) && self::has_due_non_preload_actions() ) {
 						return self::yield_step( $state );
 					}
-				}
-				if ( ! CachePreloader::factory()->should_continue() ) {
-					self::log_run( $state, 'Deferred by the preload continuation check.' );
-					$state['due'] = time() + ActionSchedulerProcess::RETRY_DELAY;
-					return $state;
-				}
-
-				++$requests;
-				$response      = Preloader::preload_request( $url, $variant ? [ 'user-agent' => Preloader::mobile_user_agent() ] : [] );
-				$state['due']  = microtime( true ) + Preloader::get_request_interval( absint( $settings['preload_request_interval'] ) * 1000000 ) / 1000000;
-				if ( self::is_temporary_http_error( $response ) ) {
-					// Back off across URLs if the origin keeps failing, then resume automatically.
-					$backoff      = self::PAGE_RETRY_DELAY << min( $state['failed_urls'], 3 );
-					$state['due'] = max( $state['due'], time() + $backoff );
-					$error        = $response instanceof \WP_Error ? $response->get_error_code() : sprintf( 'HTTP %d', $response['response']['code'] );
-					if ( ! $state['retry_url'] ) {
-						self::log_run( $state, sprintf( 'Page request failed (%s). Retrying after %d seconds.', $error, (int) ceil( $state['due'] - microtime( true ) ) ) );
-						$state['retry_url'] = true;
+					if ( $delay > 0 ) {
+						// Keep short pacing delays inside the batch so minute-based runners can keep working.
+						$seconds = (int) $delay;
+						time_nanosleep( $seconds, (int) ( ( $delay - $seconds ) * 1000000000 ) );
+						if ( self::has_due_non_preload_actions() ) {
+							return self::yield_step( $state );
+						}
+					}
+					if ( ! CachePreloader::factory()->should_continue() ) {
+						self::log_run( $state, 'Deferred by the preload continuation check.' );
+						$state['due'] = time() + ActionSchedulerProcess::RETRY_DELAY;
 						return $state;
 					}
-					self::log_run( $state, sprintf( 'Page request failed again (%s). Moving to the next request.', $error ) );
-					++$state['failed_urls'];
-				} else {
-					$state['failed_urls'] = 0;
+
+					$started = microtime( true );
+					$timeout = min( self::PAGE_REQUEST_TIMEOUT, (int) floor( $deadline - $started ) );
+					if ( $timeout < 1 ) {
+						break;
+					}
+					++$requests;
+					$state = self::warm_url( $state, $url, $variant, $settings, $timeout );
+					if ( $state['retry_url'] ) {
+						return $state;
+					}
 				}
 			}
 			if ( $variant || ! $mobile ) {
@@ -621,17 +648,78 @@ class FullPreload {
 	}
 
 	/**
-	 * Check for an HTTP transport error or a status that can succeed on retry.
+	 * Warm and verify a single cache variant within the remaining step budget.
+	 *
+	 * @param array  $state Run state.
+	 * @param string $url Page URL.
+	 * @param bool   $mobile Whether to warm the mobile cache file.
+	 * @param array  $settings Current settings.
+	 * @param int    $timeout Request timeout in seconds.
+	 * @return array
+	 */
+	private static function warm_url( array $state, $url, $mobile, array $settings, $timeout ) {
+		$args     = $mobile ? [ 'user-agent' => Preloader::mobile_user_agent() ] : [];
+		$started  = microtime( true );
+		$response = Preloader::preload_request( $url, $args, $timeout );
+		$finished = microtime( true );
+
+		$state['has_warmed'] = true;
+		$state['due']        = $finished + Preloader::get_request_interval( absint( $settings['preload_request_interval'] ) * 1000000 ) / 1000000;
+		if ( $finished - $started >= self::SLOW_PAGE_SECONDS ) {
+			// Schedule a continuation so a slow origin can recover between requests.
+			$state['due'] = max( $state['due'], $finished + self::INLINE_DELAY + 1 );
+		}
+
+		$code        = (int) wp_remote_retrieve_response_code( $response );
+		$http_failed = is_wp_error( $response );
+		if ( $http_failed || 408 === $code || 429 === $code || $code >= 500 ) {
+			$backoff      = max( self::PAGE_RETRY_DELAY << min( $state['failed_urls'], 3 ), self::retry_after( $response ) );
+			$state['due'] = max( $state['due'], $finished + $backoff );
+			$error        = $http_failed ? $response->get_error_code() : sprintf( 'HTTP %d', $code );
+			if ( ! $state['retry_url'] ) {
+				self::log_run( $state, sprintf( 'Page request failed (%s). Retrying after %d seconds.', $error, (int) ceil( $state['due'] - $finished ) ) );
+				$state['retry_url'] = true;
+				return $state;
+			}
+			self::log_run( $state, sprintf( 'Page request failed again (%s). Moving to the next request.', $error ) );
+			++$state['failed_urls'];
+		} else {
+			$state['failed_urls'] = 0;
+		}
+
+		$state['retry_url'] = false;
+		$result = 'unconfirmed';
+		if ( $code >= 200 && $code < 300 ) {
+			clearstatcache();
+			if ( is_url_cached( $url, $mobile, $settings['gzip_compression'], true ) ) {
+				$result = 'warmed';
+			}
+		}
+		++$state['results'][ $result ];
+		return $state;
+	}
+
+	/**
+	 * Read an HTTP Retry-After delay with a bounded pause.
 	 *
 	 * @param array|\WP_Error $response HTTP response.
-	 * @return bool
+	 * @return int
 	 */
-	private static function is_temporary_http_error( $response ) {
-		if ( is_wp_error( $response ) ) {
-			return true;
+	private static function retry_after( $response ) {
+		$header = wp_remote_retrieve_header( $response, 'retry-after' );
+		if ( ! is_string( $header ) || '' === $header ) {
+			return 0;
 		}
-		$code = (int) ( $response['response']['code'] ?? 0 );
-		return 408 === $code || 429 === $code || $code >= 500;
+
+		$header = trim( $header );
+		if ( ctype_digit( $header ) ) {
+			return min( self::MAX_RETRY_AFTER, (int) $header );
+		}
+		if ( ! preg_match( '/\A[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT\z/', $header ) ) {
+			return 0;
+		}
+		$date = \DateTimeImmutable::createFromFormat( 'D, d M Y H:i:s \G\M\T', $header, new \DateTimeZone( 'UTC' ) );
+		return $date ? min( self::MAX_RETRY_AFTER, max( 0, $date->getTimestamp() - time() ) ) : 0;
 	}
 
 	/**
@@ -641,6 +729,10 @@ class FullPreload {
 	 * @return array
 	 */
 	private static function finish_source( array $state ) {
+		if ( 'warm_home' === $state['phase'] ) {
+			$state['phase'] = 'posts';
+			return self::reset_chunks( $state );
+		}
 		if ( $state['sitemaps'] ) {
 			$state['phase']       = 'sitemap';
 			$state['sitemap_url'] = '';
@@ -648,10 +740,11 @@ class FullPreload {
 			return $state;
 		}
 		if ( ! POWERED_CACHE_IS_NETWORK ) {
-			return [];
+			$state['phase'] = 'complete';
+			return $state;
 		}
 		$next = self::new_state( $state['language'], $state['automatic'] );
-		return array_replace( $next, array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due' ] ) ), [ 'site' => $state['site'] + 1 ] );
+		return array_replace( $next, array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results' ] ) ), [ 'site' => $state['site'] + 1 ] );
 	}
 
 	/**
@@ -780,7 +873,7 @@ class FullPreload {
 	 */
 	private static function step_needs_delay( array $state ) {
 		$delay = $state['due'] - microtime( true );
-		return $delay > ( 'warm' === $state['phase'] && empty( $state['yielded'] ) ? self::INLINE_DELAY : 0 );
+		return $delay > ( in_array( $state['phase'], [ 'warm_home', 'warm' ], true ) && empty( $state['yielded'] ) ? self::INLINE_DELAY : 0 );
 	}
 
 	/**

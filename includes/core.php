@@ -251,6 +251,20 @@ function admin_scripts( $hook ) {
 		'docsUrl'         => \PoweredCache\Utils\get_doc_url( '/' ),
 	];
 
+	if ( \PoweredCache\Utils\can_control_all_settings() ) {
+		$last_preload = FullPreload::get_last_run();
+		if ( ! empty( $last_preload['finished_at'] ) ) {
+			$settings_app_config['lastPreload'] = sprintf(
+				/* translators: 1: local date and time, 2: warmed cache variants, 3: already cached variants, 4: unconfirmed variants. */
+				__( 'Last full preload on %1$s. Cache warmed: %2$s. Already cached: %3$s. Cache not confirmed: %4$s.', 'powered-cache' ),
+				wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last_preload['finished_at'] ),
+				number_format_i18n( $last_preload['warmed'] ),
+				number_format_i18n( $last_preload['cached'] ),
+				number_format_i18n( $last_preload['unconfirmed'] )
+			);
+		}
+	}
+
 	/**
 	 * Filter settings app bootstrap configuration.
 	 *
@@ -266,7 +280,7 @@ function admin_scripts( $hook ) {
 
 	wp_add_inline_script(
 		'powered-cache-admin',
-		'window.poweredCacheSettingsApp = ' . wp_json_encode( $settings_app_config ) . ';',
+		'window.poweredCacheSettingsApp = ' . wp_json_encode( $settings_app_config, JSON_HEX_TAG ) . ';',
 		'before'
 	);
 

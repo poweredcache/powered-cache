@@ -2799,6 +2799,13 @@ const SettingsApp = () => {
 	);
 	let mainSection = (
 		<>
+			{activeSection === 'preload' && appConfig.lastPreload && (
+				<div className="pc-settings-feedback">
+					<Notice status="info" isDismissible={false}>
+						{appConfig.lastPreload}
+					</Notice>
+				</div>
+			)}
 			<SettingsSection
 				fields={activeFields}
 				issuesBySetting={fieldIssuesByKey}
