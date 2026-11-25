@@ -629,21 +629,10 @@ function powered_cache_index_file( $content_type = 'text/html' ) {
 	}
 
 	// change filename for provided cache query string
-	if ( ! empty( $_SERVER['QUERY_STRING'] ) ) {
+	if ( ! empty( $_SERVER['QUERY_STRING'] ) && ! empty( $powered_cache_cache_query_strings ) ) {
+		require_once __DIR__ . '/cache-query-key.php';
 		parse_str( $_SERVER['QUERY_STRING'], $query_string );
-		$qs_variable = '';
-		sort( $powered_cache_cache_query_strings );
-		foreach ( $powered_cache_cache_query_strings as $query_parameter ) {
-			if ( isset( $query_string[ $query_parameter ] ) ) {
-				$qs_variable .= '_' . $query_parameter;
-				$qs_variable .= is_array( $query_string[ $query_parameter ] ) ? implode( '|', $query_string[ $query_parameter ] ) : $query_string[ $query_parameter ];
-			}
-		}
-
-		if ( ! empty( $qs_variable ) ) {
-			$qs_variable = 'query_' . $qs_variable;
-			$file_name   .= '_' . sha1( $qs_variable );
-		}
+		$file_name .= \PoweredCache\Utils\cache_query_key( $query_string, $powered_cache_cache_query_strings );
 	}
 
 

@@ -18,6 +18,50 @@ class Util_Tests extends Base\TestCase {
 			'constants.php',
 		];
 
+	/**
+	 * A cached base file must not stand in for a separate query cache variant.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_preload_checks_the_requested_query_cache_variant() {
+		require_once PROJECT . 'classes/AdvancedCache.php';
+
+		$cache_path = $this->tempDir . '/example.test/shop/';
+		mkdir( $cache_path, 0777, true );
+		touch( $cache_path . 'index-https.html' );
+
+		\WP_Mock::userFunction( 'PoweredCache\Utils\get_page_cache_dir', [ 'return' => $this->tempDir . '/' ] );
+		\WP_Mock::userFunction( 'wp_parse_url', [ 'return' => static function ( $url ) {
+			return parse_url( $url );
+		} ] );
+		\WP_Mock::userFunction( 'trailingslashit', [ 'return' => static function ( $path ) {
+			return rtrim( $path, '/' ) . '/';
+		} ] );
+		$vary = \Patchwork\redefine( Base\AdvancedCache::class . '::get_cache_query_string', static function () {
+			return [ 'color', 'size' ];
+		} );
+		$ignored = \Patchwork\redefine( Base\AdvancedCache::class . '::get_ignored_query_strings', static function () {
+			return [ 'utm_source' ];
+		} );
+
+		try {
+			$shop = 'https://example.test/shop/';
+			$this->assertTrue( is_url_cached( $shop . '?utm_source=example', false, false, true ) );
+			$this->assertFalse( is_url_cached( $shop . '?unknown=value', false, false, true ) );
+			$this->assertFalse( is_url_cached( $shop . '?size=medium&color=red', false, false, true ) );
+
+			$variant = sha1( 'query__colorred_sizemedium' );
+			touch( $cache_path . 'index-https-mobile_' . $variant . '.html.gz' );
+			$this->assertTrue( is_url_cached( $shop . '?size=medium&color=red', true, true, true ) );
+			$this->assertFalse( is_url_cached( $shop . '?size=medium&color=blue', true, true, true ) );
+			$this->assertConditionsMet();
+		} finally {
+			\Patchwork\restore( $vary );
+			\Patchwork\restore( $ignored );
+		}
+	}
+
 	public function setUp(): void {
 		parent::setUp();
 

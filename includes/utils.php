@@ -7,6 +7,7 @@
 
 namespace PoweredCache\Utils;
 
+use PoweredCache\AdvancedCache;
 use PoweredCache\Encryption;
 use PoweredCache\SettingsRepository;
 use RecursiveDirectoryIterator;
@@ -1139,11 +1140,12 @@ function get_response_headers() {
  *
  * @param string $url       URL
  * @param bool   $is_mobile Check mobile cache
- * @param bool   $is_gzip   check gzipped cache
+ * @param bool   $is_gzip   Check gzipped cache.
+ * @param bool   $match_query Check the requested query variant instead of the base file.
  *
  * @return bool
  */
-function is_url_cached( $url, $is_mobile = false, $is_gzip = false ) {
+function is_url_cached( $url, $is_mobile = false, $is_gzip = false, $match_query = false ) {
 	$file_name = 'index';
 	$url_parts = wp_parse_url( $url );
 
@@ -1153,6 +1155,16 @@ function is_url_cached( $url, $is_mobile = false, $is_gzip = false ) {
 
 	if ( $is_mobile ) {
 		$file_name .= '-mobile';
+	}
+
+	if ( $match_query && ! empty( $url_parts['query'] ) ) {
+		require_once __DIR__ . '/dropins/cache-query-key.php';
+		parse_str( $url_parts['query'], $query );
+		$variant = cache_query_key( $query, AdvancedCache::get_cache_query_string() );
+		if ( '' === $variant && array_diff_key( $query, array_flip( AdvancedCache::get_ignored_query_strings() ) ) ) {
+			return false;
+		}
+		$file_name .= $variant;
 	}
 
 	$file_name .= '.html';
