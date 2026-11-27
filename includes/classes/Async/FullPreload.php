@@ -404,7 +404,7 @@ class FullPreload {
 	 */
 	private static function reset_source( array $state ) {
 		$fresh = self::new_state( $state['language'], $state['automatic'] );
-		$fresh = array_replace( $fresh, array_intersect_key( $state, array_flip( [ 'id', 'step', 'site', 'blog_id', 'restart', 'has_warmed', 'chunk_slot', 'sitemaps', 'seen', 'results' ] ) ) );
+		$fresh = array_replace( $fresh, array_intersect_key( $state, array_flip( [ 'id', 'step', 'site', 'blog_id', 'restart', 'has_warmed', 'chunk_slot', 'sitemaps', 'seen', 'results', 'local_discovery_pending' ] ) ) );
 		$fresh = self::reset_chunks( $fresh );
 		if ( ! empty( $state['sitemap_url'] ) ) {
 			array_unshift( $fresh['sitemaps'], $state['sitemap_url'] );
@@ -425,7 +425,12 @@ class FullPreload {
 			return self::finish_source( $state );
 		}
 		self::log_run( $state, 'A URL chunk was unavailable. Rebuilding this source.' );
-		$state = self::reset_source( $state );
+		if ( ! empty( $state['resume_discovery'] ) ) {
+			$state = array_replace( self::reset_chunks( $state ), $state['resume_discovery']['cursor'] );
+			$state['resume_discovery'] = null;
+		} else {
+			$state = self::reset_source( $state );
+		}
 		$state['rebuilding'] = true;
 		$state['due']        = time() + ActionSchedulerProcess::RETRY_DELAY;
 		return $state;
@@ -483,22 +488,34 @@ class FullPreload {
 		$offset      = $state['offset'];
 		$found       = [];
 		$filter_urls = has_filter( 'populate_preload_queue_urls' );
+		// Finish in-flight runs and whole-list consumers with the original collection strategy.
+		$paged       = ! $filter_urls && array_key_exists( 'resume_discovery', $state );
+		$phase       = $state['phase'];
+		$page_cursor = $paged && in_array( $phase, [ 'posts', 'terms' ], true )
+			? array_intersect_key( $state, array_flip( [ 'phase', 'offset', 'post_id', 'post_date', 'term_id', 'terms' ] ) )
+			: [];
 
-		switch ( $state['phase'] ) {
+		switch ( $phase ) {
 			case 'home':
 				$found             = ! empty( $settings['preload_homepage'] ) ? $preloader->prepare_preload_home_urls() : [];
 				// Whole-list filters can replace or remove the canonical homepage.
 				$state['phase']    = $found && ! $filter_urls ? 'warm_home' : 'posts';
 				$state['sitemaps'] = $include_sitemaps && ! empty( $settings['enable_sitemap_preload'] )
 					? array_values( array_unique( apply_filters( 'powered_cache_full_preload_sitemaps', [] ) ) ) : [];
+				if ( $paged && $state['sitemaps'] ) {
+					$state['local_discovery_pending'] = true;
+					if ( ! $found ) {
+						$state['phase'] = 'sitemap';
+					}
+				}
 				break;
 			case 'posts':
 				if ( ! empty( $settings['preload_public_posts'] ) ) {
 					// A checkpoint created before date ordering keeps its original ID cursor.
 					if ( $state['automatic'] && isset( $state['post_date'] ) ) {
-						list( $found, $state['post_date'] ) = $preloader->prepare_recent_public_posts_page( $offset, self::CHUNK_SIZE, $state['post_id'], $state['post_date'] );
+						list( $found, $state['post_date'] ) = $preloader->prepare_recent_public_posts_page( $offset, self::CHUNK_SIZE, $state['post_id'], $state['post_date'], $paged );
 					} else {
-						$found = $preloader->prepare_public_posts_page( $offset, self::CHUNK_SIZE, $state['post_id'] ?? 0 );
+						$found = $preloader->prepare_public_posts_page( $offset, self::CHUNK_SIZE, $state['post_id'] ?? 0, $paged );
 					}
 					if ( $found ) {
 						$state['post_id'] = array_key_last( $found );
@@ -513,12 +530,20 @@ class FullPreload {
 				break;
 			case 'terms':
 				if ( $state['terms'] ) {
-					$tax   = reset( $state['terms'] );
-					$found = $preloader->prepare_preload_taxonomy_urls( $tax, $offset, self::CHUNK_SIZE );
+					$tax = reset( $state['terms'] );
+					if ( $paged && ! has_filter( 'powered_cache_preload_term_limit' ) && ! has_filter( 'powered_cache_preload_tax_term_args' ) && ! has_filter( 'powered_cache_preload_public_taxonomies_offset' ) ) {
+						$found = $preloader->prepare_preload_taxonomy_page( $tax, self::CHUNK_SIZE, $state['term_id'] );
+						if ( $found ) {
+							$state['term_id'] = array_key_last( $found );
+						}
+					} else {
+						$found = $preloader->prepare_preload_taxonomy_urls( $tax, $offset, self::CHUNK_SIZE );
+					}
 					$state['offset'] += count( $found );
 					if ( count( $found ) < self::CHUNK_SIZE ) {
 						array_shift( $state['terms'] );
-						$state['offset'] = 0;
+						$state['offset']  = 0;
+						$state['term_id'] = 0;
 					}
 					break;
 				}
@@ -536,7 +561,17 @@ class FullPreload {
 				return self::discover_sitemap( $state );
 		}
 
-		return [ $state, $filter_urls ? $found : self::unique_urls( $found ) ];
+		$found = $filter_urls ? $found : self::unique_urls( $found );
+		if ( $page_cursor && $found ) {
+			$state['resume_discovery'] = [
+				'phase'  => $state['phase'],
+				'offset' => $state['offset'],
+				'cursor' => $page_cursor,
+			];
+			$state                    = self::reset_chunks( $state );
+			$state['phase']           = 'warm';
+		}
+		return [ $state, $found ];
 	}
 
 	/**
@@ -730,13 +765,30 @@ class FullPreload {
 	 */
 	private static function finish_source( array $state ) {
 		if ( 'warm_home' === $state['phase'] ) {
-			$state['phase'] = 'posts';
+			$state['phase'] = ! empty( $state['local_discovery_pending'] ) && $state['sitemaps'] ? 'sitemap' : 'posts';
 			return self::reset_chunks( $state );
+		}
+		if ( ! empty( $state['resume_discovery'] ) ) {
+			$resume                    = $state['resume_discovery'];
+			$state                     = self::reset_chunks( $state );
+			$state['phase']            = $resume['phase'];
+			$state['offset']           = $resume['offset'];
+			$state['resume_discovery'] = null;
+			$state['rebuilding']       = false;
+			return $state;
 		}
 		if ( $state['sitemaps'] ) {
 			$state['phase']       = 'sitemap';
 			$state['sitemap_url'] = '';
 			$state['rebuilding']  = false;
+			return $state;
+		}
+		if ( ! empty( $state['local_discovery_pending'] ) ) {
+			$state                            = self::reset_chunks( $state );
+			$state['local_discovery_pending'] = false;
+			$state['phase']                   = 'posts';
+			$state['sitemap_url']             = '';
+			$state['rebuilding']              = false;
 			return $state;
 		}
 		if ( ! POWERED_CACHE_IS_NETWORK ) {
@@ -767,6 +819,9 @@ class FullPreload {
 			'offset'     => 0,
 			'post_id'    => 0,
 			'post_date'  => '',
+			'term_id'    => 0,
+			'resume_discovery' => null,
+			'local_discovery_pending' => false,
 			'chunk_slot' => 0,
 			'chunk_set'  => 0,
 			'chunks'     => 0,
@@ -904,7 +959,7 @@ class FullPreload {
 
 				if ( isset( $wpdb->actionscheduler_actions ) && class_exists( '\\ActionScheduler', false ) && \ActionScheduler::store() instanceof \ActionScheduler_DBStore ) {
 					// The public query API cannot exclude hooks. Use the indexed due-date lookup on the DB store.
-					return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->actionscheduler_actions} WHERE status = 'pending' AND scheduled_date_gmt <= %s AND hook NOT IN (%s, %s) LIMIT 1", gmdate( 'Y-m-d H:i:s', time() ), self::STEP_HOOK, CachePreloader::ACTION_HOOK ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+					return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->actionscheduler_actions} WHERE status = 'pending' AND scheduled_date_gmt <= %s AND hook NOT IN (%s, %s, %s) LIMIT 1", gmdate( 'Y-m-d H:i:s', time() ), self::STEP_HOOK, CachePreloader::ACTION_HOOK, IncrementalPreloadQueue::ACTION_HOOK ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 				}
 
 				// On alternate stores, conservatively yield to any due action.

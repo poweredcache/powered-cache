@@ -115,6 +115,78 @@ class CachePreloader extends ActionSchedulerProcess {
 	}
 
 	/**
+	 * Store partial preload URLs and fall back to the legacy scheduler payload if needed.
+	 *
+	 * @return bool
+	 */
+	public function dispatch_incremental() {
+		$this->data = IncrementalPreloadQueue::enqueue( $this->data );
+		return empty( $this->data ) || $this->dispatch();
+	}
+
+	/**
+	 * Warm one eligible incremental URL and verify its configured cache variants.
+	 *
+	 * @param string $url Page URL.
+	 * @param array  $settings Current cache settings.
+	 * @param bool   $track_result Whether to verify the work for URL history.
+	 * @return string Last result for the URL.
+	 */
+	public function process_incremental_url( $url, array $settings, $track_result = true ) {
+		$delay = absint( $settings['preload_request_interval'] ) * 1000000;
+		if ( ! $track_result ) {
+			$this->settings = $settings;
+			$this->preload_url( $url, $delay );
+			return 'unconfirmed';
+		}
+
+		$variants  = ! empty( $settings['cache_mobile'] ) && ! empty( $settings['cache_mobile_separate_file'] ) ? [ false, true ] : [ false ];
+		$gzip      = ! empty( $settings['gzip_compression'] );
+		$warmed    = false;
+		$confirmed = true;
+		foreach ( $variants as $mobile ) {
+			if ( is_url_cached( $url, $mobile, $gzip, true ) ) {
+				continue;
+			}
+
+			$args     = $mobile ? [ 'user-agent' => Preloader::mobile_user_agent() ] : [];
+			$response = Preloader::preload_request( $url, $args, 3 );
+			$code     = (int) wp_remote_retrieve_response_code( $response );
+			clearstatcache();
+			if ( $code >= 200 && $code < 300 && is_url_cached( $url, $mobile, $gzip, true ) ) {
+				$warmed = true;
+			} else {
+				$confirmed = false;
+			}
+			Preloader::wait( $delay );
+		}
+
+		if ( ! $confirmed ) {
+			return 'unconfirmed';
+		}
+		return $warmed ? 'warmed' : 'cached';
+	}
+
+	/**
+	 * Cancel partial preload work, including the legacy scheduler actions.
+	 *
+	 * @param bool $network_wide Whether the whole network has disabled preloading.
+	 */
+	public function cancel_process( $network_wide = false ) {
+		if ( self::class === static::class ) {
+			IncrementalPreloadQueue::cancel( $network_wide );
+		}
+		parent::cancel_process();
+	}
+
+	/**
+	 * Support callers of the legacy cancellation API.
+	 */
+	public function cancel() {
+		$this->cancel_process();
+	}
+
+	/**
 	 * Build queue items within Action Scheduler's argument size limit.
 	 *
 	 * @return array

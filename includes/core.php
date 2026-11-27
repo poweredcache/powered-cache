@@ -11,6 +11,7 @@ use PoweredCache\Async\CachePreloader;
 use PoweredCache\Async\CachePurger;
 use PoweredCache\Async\DatabaseOptimizer;
 use PoweredCache\Async\FullPreload;
+use PoweredCache\Async\IncrementalPreloadQueue;
 use PoweredCache\CompatibilityRules;
 use PoweredCache\Config;
 use PoweredCache\SettingsRestController;
@@ -83,6 +84,8 @@ function init() {
  * @return void
  */
 function activate( $network_wide ) {
+	IncrementalPreloadQueue::maybe_install_schema();
+
 	$settings = \PoweredCache\Utils\get_settings( $network_wide );
 	Config::factory()->save_configuration( $settings, $network_wide );
 }
@@ -101,7 +104,7 @@ function deactivate( $network_wide ) {
 
 	// cancel async jobs
 	$cache_preloader = CachePreloader::factory();
-	$cache_preloader->cancel_process();
+	$cache_preloader->cancel_process( $network_wide );
 	FullPreload::deactivate();
 	$db_optimizer = DatabaseOptimizer::factory();
 	$db_optimizer->cancel_process();
@@ -251,20 +254,6 @@ function admin_scripts( $hook ) {
 		'docsUrl'         => \PoweredCache\Utils\get_doc_url( '/' ),
 	];
 
-	if ( \PoweredCache\Utils\can_control_all_settings() ) {
-		$last_preload = FullPreload::get_last_run();
-		if ( ! empty( $last_preload['finished_at'] ) ) {
-			$settings_app_config['lastPreload'] = sprintf(
-				/* translators: 1: local date and time, 2: warmed cache variants, 3: already cached variants, 4: unconfirmed variants. */
-				__( 'Last full preload on %1$s. Cache warmed: %2$s. Already cached: %3$s. Cache not confirmed: %4$s.', 'powered-cache' ),
-				wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last_preload['finished_at'] ),
-				number_format_i18n( $last_preload['warmed'] ),
-				number_format_i18n( $last_preload['cached'] ),
-				number_format_i18n( $last_preload['unconfirmed'] )
-			);
-		}
-	}
-
 	/**
 	 * Filter settings app bootstrap configuration.
 	 *
@@ -413,4 +402,5 @@ function register_async_process() {
 	DatabaseOptimizer::factory();
 	CachePurger::factory();
 	CachePreloader::factory();
+	IncrementalPreloadQueue::setup();
 }

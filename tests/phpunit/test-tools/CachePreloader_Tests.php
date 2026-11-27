@@ -402,4 +402,85 @@ class CachePreloader_Tests extends TestCase {
 		$this->assertFalse( $preloader->continued );
 		$this->assertConditionsMet();
 	}
+	/**
+	 * Record a warm only when all configured device variants are present afterwards.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider incremental_cache_results
+	 *
+	 * @param string $mobile_result Mobile response and cache outcome.
+	 * @param string $expected Expected URL result.
+	 */
+	public function test_incremental_results_verify_cache_files( $mobile_result, $expected ) {
+		$url = 'https://example.test/product/?lang=tr';
+		$settings = [
+			'cache_mobile'               => true,
+			'cache_mobile_separate_file' => true,
+			'gzip_compression'           => false,
+			'preload_request_interval'  => 2,
+		];
+		$requested = false;
+		\WP_Mock::userFunction( 'absint', [ 'return_arg' => 0 ] );
+		\WP_Mock::userFunction(
+			'wp_remote_retrieve_response_code',
+			[
+				'return' => static function ( $response ) {
+					return $response['response']['code'];
+				},
+			]
+		);
+		\WP_Mock::onFilter( 'powered_cache_preload_mobile_user_agent' )->with( 'Powered Cache Preloader mobile iPhone' )->reply( 'mobile-agent' );
+		\WP_Mock::userFunction(
+			'PoweredCache\Utils\is_url_cached',
+			[
+				'return' => function ( $target, $mobile, $gzip, $match_query ) use ( $url, $mobile_result, &$requested ) {
+					$this->assertSame( $url, $target );
+					$this->assertFalse( $gzip );
+					$this->assertTrue( $match_query );
+					return ! $mobile || 'cached' === $mobile_result || ( $requested && 'warmed' === $mobile_result );
+				},
+			]
+		);
+		$request_patch = \Patchwork\redefine(
+			Preloader::class . '::preload_request',
+			function ( $target, $args, $timeout ) use ( $url, $mobile_result, &$requested ) {
+				$this->assertSame( $url, $target );
+				$this->assertSame( [ 'user-agent' => 'mobile-agent' ], $args );
+				$this->assertSame( 3, $timeout );
+				$requested = true;
+				return [ 'response' => [ 'code' => '503' === $mobile_result ? 503 : 200 ] ];
+			}
+		);
+		$wait_patch = \Patchwork\redefine(
+			Preloader::class . '::wait',
+			function ( $delay ) {
+				$this->assertSame( 2000000, $delay );
+			}
+		);
+		try {
+			$worker = new CachePreloader();
+			$this->assertSame( $expected, $worker->process_incremental_url( $url, $settings ) );
+			$this->assertSame( 'cached' !== $mobile_result, $requested );
+			$this->assertConditionsMet();
+		} finally {
+			\Patchwork\restore( $request_patch );
+			\Patchwork\restore( $wait_patch );
+		}
+	}
+
+	/**
+	 * Outcomes for a URL whose desktop cache already exists.
+	 *
+	 * @return array
+	 */
+	public function incremental_cache_results() {
+		return [
+			'all variants already cached' => [ 'cached', 'cached' ],
+			'mobile cache created'        => [ 'warmed', 'warmed' ],
+			'HTTP 200 without a file'     => [ 'missing', 'unconfirmed' ],
+			'temporary HTTP error'        => [ '503', 'unconfirmed' ],
+		];
+	}
+
 }

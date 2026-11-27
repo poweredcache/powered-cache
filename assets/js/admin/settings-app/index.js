@@ -2259,6 +2259,148 @@ const PremiumComparisonModal = ({ onClose }) => (
 	</Modal>
 );
 
+/**
+ * Format result counts for either a completed run or the current URL table.
+ *
+ * @param {object} counts Preload result counts.
+ * @param {number} [counts.warmed] Warmed count.
+ * @param {number} [counts.cached] Already cached count.
+ * @param {number} [counts.unconfirmed] Unconfirmed count.
+ * @returns {string} Formatted result counts.
+ */
+const preloadResultCounts = ({ warmed = 0, cached = 0, unconfirmed = 0 }) =>
+	sprintf(
+		/* translators: 1: warmed count, 2: already cached count, 3: unconfirmed count. */
+		__('Warmed: %1$s. Already cached: %2$s. Cache not confirmed: %3$s.', 'powered-cache'),
+		warmed.toLocaleString(),
+		cached.toLocaleString(),
+		unconfirmed.toLocaleString(),
+	);
+
+/**
+ * Show a refreshable snapshot of full and incremental preload status.
+ *
+ * @returns {Element} Preload status panel.
+ */
+const PreloadStatus = () => {
+	const [state, setState] = useState({
+		stats: null,
+		loading: true,
+		refresh: 0,
+	});
+
+	useEffect(() => {
+		let active = true;
+		setState((current) => ({ ...current, loading: true, error: false }));
+		apiFetch({ path: route('/settings/preload-stats') })
+			.then((stats) => {
+				if (active) {
+					setState((current) => ({
+						...current,
+						stats,
+						loading: false,
+					}));
+				}
+			})
+			.catch(() => {
+				if (active) {
+					setState((current) => ({
+						...current,
+						loading: false,
+						error: true,
+					}));
+				}
+			});
+		return () => {
+			active = false;
+		};
+	}, [state.refresh]);
+
+	const { stats, loading, error } = state;
+	const full = stats?.full;
+	const lastRun = full?.last_run;
+	const incremental = stats?.incremental;
+
+	return (
+		<div className="pc-settings-feedback">
+			<Notice status="info" isDismissible={false}>
+				<p>
+					<strong>{__('Preload status', 'powered-cache')}</strong>
+				</p>
+				{full?.running && <p>{__('Full preload is in progress.', 'powered-cache')}</p>}
+				{lastRun?.finished_label && (
+					<p>
+						{sprintf(
+							/* translators: 1: local date and time, 2: result counts. */
+							__(
+								'Last full run on %1$s (desktop and mobile checks). %2$s',
+								'powered-cache',
+							),
+							lastRun.finished_label,
+							preloadResultCounts(lastRun),
+						)}
+					</p>
+				)}
+				{typeof incremental?.pending === 'number' && (
+					<p>
+						{sprintf(
+							/* translators: %s: pending URL count. */
+							_n(
+								'%s URL pending',
+								'%s URLs pending',
+								incremental.pending,
+								'powered-cache',
+							),
+							incremental.pending.toLocaleString(),
+						)}
+						{' · '}
+						{sprintf(
+							/* translators: 1: retention days, 2: result counts, 3: skipped count. */
+							__(
+								'Incremental URLs in the last %1$s days. %2$s Skipped: %3$s.',
+								'powered-cache',
+							),
+							incremental.history_days.toLocaleString(),
+							preloadResultCounts(incremental),
+							incremental.skipped.toLocaleString(),
+						)}
+					</p>
+				)}
+				{incremental?.last_warmed_label && (
+					<p>
+						{sprintf(
+							/* translators: %s: local date and time. */
+							__('Last verified incremental warm on %s.', 'powered-cache'),
+							incremental.last_warmed_label,
+						)}
+					</p>
+				)}
+				{stats &&
+					!full?.running &&
+					!lastRun?.finished_label &&
+					typeof incremental?.pending !== 'number' && (
+						<p>{__('No preload activity recorded yet.', 'powered-cache')}</p>
+					)}
+				{error && <p>{__('Could not load preload status.', 'powered-cache')}</p>}
+				<Button
+					variant="secondary"
+					disabled={loading}
+					onClick={() =>
+						setState((current) => ({
+							...current,
+							refresh: current.refresh + 1,
+						}))
+					}
+				>
+					{loading
+						? __('Loading status…', 'powered-cache')
+						: __('Refresh status', 'powered-cache')}
+				</Button>
+			</Notice>
+		</div>
+	);
+};
+
 const SettingsApp = () => {
 	const [manifest, setManifest] = useState(null);
 	const [settings, setSettings] = useState({});
@@ -2799,13 +2941,7 @@ const SettingsApp = () => {
 	);
 	let mainSection = (
 		<>
-			{activeSection === 'preload' && appConfig.lastPreload && (
-				<div className="pc-settings-feedback">
-					<Notice status="info" isDismissible={false}>
-						{appConfig.lastPreload}
-					</Notice>
-				</div>
-			)}
+			{activeSection === 'preload' && <PreloadStatus />}
 			<SettingsSection
 				fields={activeFields}
 				issuesBySetting={fieldIssuesByKey}

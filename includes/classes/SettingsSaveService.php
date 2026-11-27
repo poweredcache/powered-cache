@@ -167,7 +167,7 @@ class SettingsSaveService {
 	protected function cancel_preloading() {
 		\PoweredCache\Utils\log( 'Cancel preload process - Settings toggle' );
 		$cache_preloader = CachePreloader::factory();
-		$cache_preloader->delete_all();
+		$cache_preloader->cancel_process( $this->network_wide );
 	}
 
 	/**

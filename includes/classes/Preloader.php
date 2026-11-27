@@ -10,6 +10,7 @@ namespace PoweredCache;
 use PoweredCache\Async\ActionSchedulerProcess;
 use PoweredCache\Async\CachePreloader;
 use PoweredCache\Async\FullPreload;
+use PoweredCache\Async\IncrementalPreloadQueue;
 use function PoweredCache\Utils\permalink_structure_has_trailingslash;
 use function PoweredCache\Utils\site_cache_dir;
 use const PoweredCache\Constants\DEFERRED_PRELOAD_QUEUE_CRON_NAME;
@@ -264,18 +265,21 @@ class Preloader {
 	 * @since 3.6
 	 */
 	public function deferred_preload_queue( $post_id, $deleted_urls, $urls = [] ) {
-		\PoweredCache\Utils\log( sprintf( 'Post ID %d purged from cache, adding related URLs to preload queue with a delay.', $post_id ) );
-
-		$preload_urls = ! empty( $urls ) ? $urls : $deleted_urls;
-
-		wp_schedule_single_event(
-			time() + 10,
-			DEFERRED_PRELOAD_QUEUE_CRON_NAME,
-			[
-				'post_id' => $post_id,
-				'urls'    => $preload_urls,
-			]
-		);
+		$related   = empty( $urls ) ? $deleted_urls : $urls;
+		$permalink = get_permalink( $post_id );
+		$eligible  = array_filter( array_merge( [ $permalink ], $related ), [ $this, 'should_preload_url' ] );
+		$remaining = IncrementalPreloadQueue::enqueue( $eligible );
+		if ( $remaining ) {
+			// Keep the existing deferred path available on hosts that cannot use the table.
+			wp_schedule_single_event(
+				time() + 10,
+				DEFERRED_PRELOAD_QUEUE_CRON_NAME,
+				[
+					'post_id' => $post_id,
+					'urls'    => $remaining,
+				]
+			);
+		}
 	}
 
 
@@ -332,7 +336,7 @@ class Preloader {
 		}
 
 		// Let existing work drain before an expiry sweep adds another wave of URLs.
-		if ( FullPreload::is_running() || $this->get_preloader()->is_process_running() ) {
+		if ( FullPreload::is_running() || $this->get_preloader()->is_process_running() || IncrementalPreloadQueue::next_due() ) {
 			\PoweredCache\Utils\log( 'Skipping automatic warming of expired URLs while the preload queue is busy.' );
 			return;
 		}
@@ -379,10 +383,11 @@ class Preloader {
 	 * @param int      $page_offset Number of posts already discovered.
 	 * @param int|null $page_size Maximum number of rows for this step.
 	 * @param int      $after_id Last discovered post ID, or zero to use the configured offset.
+	 * @param bool     $uncapped Whether to omit the default total limit when no limit filter is installed.
 	 * @return array
 	 */
-	public function prepare_public_posts_page( $page_offset, $page_size, $after_id = 0 ) {
-		list( $urls ) = $this->get_public_posts_page( $page_offset, $page_size, $after_id, null );
+	public function prepare_public_posts_page( $page_offset, $page_size, $after_id = 0, $uncapped = false ) {
+		list( $urls ) = $this->get_public_posts_page( $page_offset, $page_size, $after_id, null, $uncapped );
 		return $urls;
 	}
 
@@ -393,10 +398,11 @@ class Preloader {
 	 * @param int    $page_size Maximum number of rows for this step.
 	 * @param int    $after_id Last discovered post ID.
 	 * @param string $after_date Last discovered post date, or an empty string for the first page.
+	 * @param bool   $uncapped Whether to omit the default total limit when no limit filter is installed.
 	 * @return array
 	 */
-	public function prepare_recent_public_posts_page( $page_offset, $page_size, $after_id, $after_date ) {
-		return $this->get_public_posts_page( $page_offset, $page_size, $after_id, $after_date );
+	public function prepare_recent_public_posts_page( $page_offset, $page_size, $after_id, $after_date, $uncapped = false ) {
+		return $this->get_public_posts_page( $page_offset, $page_size, $after_id, $after_date, $uncapped );
 	}
 
 	/**
@@ -406,9 +412,10 @@ class Preloader {
 	 * @param int|null    $page_size Maximum number of rows for this step.
 	 * @param int         $after_id Last discovered post ID.
 	 * @param string|null $after_date Publication-date cursor, or null for ascending ID order.
+	 * @param bool        $uncapped Whether to omit the default total limit when no limit filter is installed.
 	 * @return array
 	 */
-	private function get_public_posts_page( $page_offset, $page_size, $after_id, $after_date ) {
+	private function get_public_posts_page( $page_offset, $page_size, $after_id, $after_date, $uncapped ) {
 		global $wpdb;
 
 		$public_posts_url = [];
@@ -423,7 +430,9 @@ class Preloader {
 		 * @since  2.0
 		 */
 		$offset           = $after_id > 0 ? 0 : max( 0, (int) apply_filters( 'powered_cache_preload_public_posts_offset', 0 ) + $page_offset );
-		$max_preload_item = max( 0, (int) $this->preload_max_post_count() - $page_offset );
+		$max_preload_item = $uncapped && false === has_filter( 'powered_cache_preload_post_limit' )
+			? $page_size
+			: max( 0, (int) $this->preload_max_post_count() - $page_offset );
 		if ( null !== $page_size ) {
 			$max_preload_item = min( $max_preload_item, $page_size );
 		}
@@ -614,6 +623,55 @@ class Preloader {
 			$urls[] = get_term_link( $term );
 		}
 		return $urls;
+	}
+
+	/**
+	 * Read published-content archives in term ID order for bounded full preload.
+	 *
+	 * @param string $taxonomy Taxonomy to discover.
+	 * @param int    $page_size Number of terms to read.
+	 * @param int    $after_term_id Last term discovered.
+	 * @return array URLs keyed by term ID.
+	 */
+	public function prepare_preload_taxonomy_page( $taxonomy, $page_size, $after_term_id ) {
+		add_filter( 'terms_clauses', [ $this, 'filter_preload_term_cursor' ], 10, 3 );
+		try {
+			$terms = get_terms(
+				[
+					'taxonomy'                           => $taxonomy,
+					'number'                             => $page_size,
+					'orderby'                            => 'term_id',
+					'order'                              => 'ASC',
+					'hide_empty'                         => true,
+					'hierarchical'                       => false,
+					'update_term_meta_cache'             => false,
+					'powered_cache_preload_after_term_id' => $after_term_id,
+				]
+			);
+		} finally {
+			remove_filter( 'terms_clauses', [ $this, 'filter_preload_term_cursor' ], 10 );
+		}
+		$urls = [];
+		foreach ( is_array( $terms ) ? $terms : [] as $term ) {
+			$urls[ (int) $term->term_id ] = get_term_link( $term );
+		}
+		return $urls;
+	}
+
+	/**
+	 * Apply the cursor only to queries that explicitly provide it.
+	 *
+	 * @param array $clauses Term SQL clauses.
+	 * @param array $taxonomies Queried taxonomies.
+	 * @param array $args Term query arguments.
+	 * @return array
+	 */
+	public function filter_preload_term_cursor( array $clauses, array $taxonomies, array $args ) {
+		if ( ! empty( $args['powered_cache_preload_after_term_id'] ) ) {
+			global $wpdb;
+			$clauses['where'] .= $wpdb->prepare( ' AND t.term_id > %d', $args['powered_cache_preload_after_term_id'] );
+		}
+		return $clauses;
 	}
 
 	/**
@@ -865,7 +923,7 @@ class Preloader {
 	 *
 	 * @param string   $url Target URL.
 	 * @param array    $args Request arguments.
-	 * @param int|null $timeout Maximum time to wait for a full-preload response.
+	 * @param int|null $timeout Maximum time to wait for a verified preload response.
 	 *
 	 * @return array|\WP_Error
 	 */
@@ -1076,7 +1134,7 @@ class Preloader {
 			return;
 		}
 
-		if ( $this->get_preloader()->save()->dispatch() ) {
+		if ( $this->get_preloader()->dispatch_incremental() ) {
 			$this->queue_dirty = false;
 			\PoweredCache\Utils\log( 'Dispatched preload queue.' );
 			return;

@@ -157,6 +157,7 @@ class SettingsSaveService_Tests extends TestCase {
 	 * It cancels queued preload jobs when cache preload is disabled.
 	 */
 	public function test_handle_side_effects_cancels_preload_queue_when_disabled() {
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => false ] );
 		$old_settings = array(
 			'enable_cache_preload' => true,
 		);
@@ -193,6 +194,7 @@ class SettingsSaveService_Tests extends TestCase {
 	 * It cancels queued preload jobs when page cache is disabled.
 	 */
 	public function test_handle_side_effects_cancels_preload_queue_when_page_cache_is_disabled() {
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => false ] );
 		$old_settings = array(
 			'enable_page_cache'    => true,
 			'enable_cache_preload' => true,

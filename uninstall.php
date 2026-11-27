@@ -32,6 +32,8 @@ if ( is_multisite() ) {
 	powered_cache_uninstall_site();
 }
 
+\PoweredCache\Async\IncrementalPreloadQueue::uninstall();
+
 \PoweredCache\Config::factory()->define_wp_cache( false );
 
 $object_cache_file = untrailingslashit( WP_CONTENT_DIR ) . '/object-cache.php';
@@ -83,6 +85,7 @@ function powered_cache_uninstall_site() {
 	wp_clear_scheduled_hook( \PoweredCache\Constants\PURGE_FO_CRON_NAME );
 	wp_clear_scheduled_hook( \PoweredCache\Constants\DEFERRED_PRELOAD_QUEUE_CRON_NAME );
 	\PoweredCache\Async\FullPreload::deactivate( true );
+	\PoweredCache\Async\IncrementalPreloadQueue::clear_schedule( true );
 
 	delete_site_transient( \PoweredCache\Constants\PURGE_CACHE_PLUGIN_NOTICE_TRANSIENT );
 	delete_transient( \PoweredCache\Constants\PURGE_CACHE_PLUGIN_NOTICE_TRANSIENT );

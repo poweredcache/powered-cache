@@ -26,6 +26,48 @@ class Preloader_Tests extends TestCase {
 	);
 
 	/**
+	 * Full preload can read beyond the old post cap while honoring an explicit limit.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_paged_full_preload_uses_the_explicit_post_limit_only_when_set() {
+		$filter_installed = false;
+		\WP_Mock::userFunction(
+			'has_filter',
+			[
+				'args'   => [ 'powered_cache_preload_post_limit' ],
+				'return' => static function () use ( &$filter_installed ) {
+					return $filter_installed ? 10 : false;
+				},
+			]
+		);
+		\WP_Mock::onFilter( 'powered_cache_preload_post_limit' )->with( 1000 )->reply( 1025 );
+		\WP_Mock::userFunction( 'get_post_types', [ 'return' => [ 'post' ] ] );
+		\WP_Mock::userFunction( 'esc_sql', [ 'return_arg' => 0 ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+
+		$wpdb = \Mockery::mock();
+		$wpdb->posts = 'wp_posts';
+		foreach ( [ 50, 25 ] as $limit ) {
+			$wpdb->shouldReceive( 'prepare' )->once()->with( \Mockery::type( 'string' ), 1200, 0, $limit )->andReturn( 'query-' . $limit );
+			$wpdb->shouldReceive( 'get_col' )->once()->with( 'query-' . $limit )->andReturn( [] );
+		}
+
+		$previous_db = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb'] = $wpdb;
+		try {
+			$preloader = new Preloader();
+			$preloader->prepare_public_posts_page( 1000, 50, 1200, true );
+			$filter_installed = true;
+			$preloader->prepare_public_posts_page( 1000, 50, 1200, true );
+			$this->assertConditionsMet();
+		} finally {
+			$GLOBALS['wpdb'] = $previous_db;
+		}
+	}
+
+	/**
 	 * The admin request queues preparation and redirects without discovering any URLs.
 	 *
 	 * @runInSeparateProcess
@@ -311,6 +353,7 @@ class Preloader_Tests extends TestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_expiry_sweeps_do_not_refill_a_busy_preload_queue() {
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => false ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
 		\WP_Mock::userFunction(
 			'get_option',
@@ -482,76 +525,66 @@ class Preloader_Tests extends TestCase {
 	}
 
 	/**
-	 * It schedules the full related URL list when a post purge is deferred.
+	 * Post invalidations use the full related list and keep the legacy event as a fallback.
+	 *
+	 * @dataProvider deferred_preload_paths
+	 *
+	 * @param bool $store_available Whether pending URLs can be written.
 	 */
-	public function test_deferred_preload_queue_uses_full_related_urls() {
-		$deleted_urls = array(
-			'https://example.test/post/',
-		);
+	public function test_deferred_preload_queue_uses_the_available_store( $store_available ) {
+		$permalink    = 'https://example.test/post/';
+		$home         = 'https://example.test/';
+		$category     = 'https://example.test/category/news/';
+		$related_urls = $store_available ? [ $category, $home ] : [];
+		$expected     = $store_available ? [ $permalink, $category, $home ] : [ $permalink, $home ];
 
-		$related_urls = array(
-			'https://example.test/post/',
-			'https://example.test/category/news/',
-			'https://example.test/',
-		);
-
+		\WP_Mock::userFunction( 'get_permalink', [ 'args' => [ 123 ], 'return' => $permalink ] );
 		\WP_Mock::userFunction(
 			'wp_schedule_single_event',
-			array(
-				'times' => 1,
-				'args'  => array(
+			[
+				'times' => $store_available ? 0 : 1,
+				'args'  => [
 					\Mockery::on(
-						function ( $timestamp ) {
+						static function ( $timestamp ) {
 							return is_int( $timestamp ) && $timestamp >= time() && $timestamp <= time() + 20;
 						}
 					),
 					Constants\DEFERRED_PRELOAD_QUEUE_CRON_NAME,
-					array(
+					[
 						'post_id' => 123,
-						'urls'    => $related_urls,
-					),
-				),
-			)
+						'urls'    => $expected,
+					],
+				],
+			]
 		);
 
-		$preloader = new Preloader();
-		$preloader->deferred_preload_queue( 123, $deleted_urls, $related_urls );
-
-		$this->assertConditionsMet();
+		$queue = \Patchwork\redefine(
+			Async\IncrementalPreloadQueue::class . '::enqueue',
+			function ( $urls ) use ( $expected, $store_available ) {
+				$this->assertSame( $expected, $urls );
+				return $store_available ? [] : $urls;
+			}
+		);
+		try {
+			$preloader = \Mockery::mock( Preloader::class )->makePartial();
+			$preloader->shouldReceive( 'should_preload_url' )->times( count( $expected ) )->andReturn( true );
+			$preloader->deferred_preload_queue( 123, [ $home ], $related_urls );
+			$this->assertConditionsMet();
+		} finally {
+			\Patchwork\restore( $queue );
+		}
 	}
 
 	/**
-	 * It keeps the two-argument deferred preload contract for older callers.
+	 * Partial preload storage paths.
+	 *
+	 * @return array
 	 */
-	public function test_deferred_preload_queue_keeps_deleted_urls_fallback() {
-		$deleted_urls = array(
-			'https://example.test/post/',
-			'https://example.test/',
-		);
-
-		\WP_Mock::userFunction(
-			'wp_schedule_single_event',
-			array(
-				'times' => 1,
-				'args'  => array(
-					\Mockery::on(
-						function ( $timestamp ) {
-							return is_int( $timestamp ) && $timestamp >= time() && $timestamp <= time() + 20;
-						}
-					),
-					Constants\DEFERRED_PRELOAD_QUEUE_CRON_NAME,
-					array(
-						'post_id' => 123,
-						'urls'    => $deleted_urls,
-					),
-				),
-			)
-		);
-
-		$preloader = new Preloader();
-		$preloader->deferred_preload_queue( 123, $deleted_urls );
-
-		$this->assertConditionsMet();
+	public function deferred_preload_paths() {
+		return [
+			'pending URL table'  => [ true ],
+			'legacy cron event' => [ false ],
+		];
 	}
 
 	/**

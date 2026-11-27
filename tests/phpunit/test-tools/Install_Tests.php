@@ -26,6 +26,7 @@ class Install_Tests extends TestCase {
 	protected $testFiles = array( // phpcs:ignore WordPress.NamingConventions.ValidVariableName.PropertyNotSnakeCase
 		'constants.php',
 		'classes/Install.php',
+		'classes/Async/IncrementalPreloadQueue.php',
 	);
 
 	/**
@@ -139,6 +140,13 @@ class Install_Tests extends TestCase {
 	 */
 	public function test_maybe_upgrade_runs_40_migration_and_updates_db_version() {
 		\WP_Mock::userFunction(
+			'get_site_option',
+			[
+				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'return' => 2,
+			]
+		);
+		\WP_Mock::userFunction(
 			'get_option',
 			array(
 				'times'  => 3,
@@ -187,6 +195,115 @@ class Install_Tests extends TestCase {
 	}
 
 	/**
+	 * Create the queue on a fresh install and repair a 4.1 site missing the schema.
+	 *
+	 * @dataProvider queue_install_versions
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @param string|false $db_version Version stored before the request.
+	 */
+	public function test_installs_preload_schema_without_existing_queue_work( $db_version ) {
+		\WP_Mock::userFunction(
+			'get_option',
+			[
+				'args'   => [ Constants\DB_VERSION_OPTION_NAME ],
+				'return' => $db_version,
+			]
+		);
+		\WP_Mock::userFunction(
+			'get_option',
+			[
+				'args'   => [ Constants\SETTING_OPTION, [] ],
+				'return' => [],
+			]
+		);
+		\WP_Mock::userFunction(
+			'get_site_option',
+			[
+				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'return' => false,
+			]
+		);
+		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+		\WP_Mock::userFunction( 'is_admin', [ 'return' => true ] );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions', [ 'times' => 0 ] );
+
+		$schema_installed = false;
+		\WP_Mock::userFunction(
+			'update_site_option',
+			[
+				'args'   => [ 'powered_cache_incremental_preload_installed', 2 ],
+				'times'  => 1,
+				'return' => static function () use ( &$schema_installed ) {
+					$schema_installed = true;
+					return true;
+				},
+			]
+		);
+		\WP_Mock::userFunction(
+			'update_option',
+			[
+				'args'   => [ Constants\DB_VERSION_OPTION_NAME, '4.1' ],
+				'times'  => $db_version ? 0 : 1,
+				'return' => function () use ( &$schema_installed ) {
+					$this->assertTrue( $schema_installed );
+					return true;
+				},
+			]
+		);
+
+		$wpdb = \Mockery::mock();
+		$wpdb->base_prefix = 'wp_';
+		$wpdb->shouldReceive( 'get_charset_collate' )->once()->andReturn( 'DEFAULT CHARACTER SET utf8mb4' );
+		$wpdb->shouldReceive( 'esc_like' )->once()->with( 'last_warmed_at' )->andReturn( 'last\_warmed\_at' );
+		$wpdb->shouldReceive( 'prepare' )->andReturnUsing(
+			static function ( $sql, ...$args ) {
+				return [ $sql, $args ];
+			}
+		);
+		$wpdb->shouldReceive( 'query' )->once()->andReturnUsing(
+			function ( $query ) {
+				[ $sql, $args ] = $query;
+				$this->assertStringContainsString( 'CREATE TABLE IF NOT EXISTS %i', $sql );
+				$this->assertStringContainsString( 'last_result varchar(16)', $sql );
+				$this->assertStringContainsString( 'last_checked_at bigint unsigned', $sql );
+				$this->assertStringContainsString( 'last_warmed_at bigint unsigned', $sql );
+				$this->assertStringContainsString( 'KEY history (network_id, site_id, due, last_checked_at)', $sql );
+				$this->assertSame( [ 'wp_powered_cache_preload_queue' ], $args );
+				return 0;
+			}
+		);
+		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'last\_warmed\_at' ] ] )->andReturn( 'last_warmed_at' );
+
+		$previous_db = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb'] = $wpdb;
+		try {
+			$install = new Testable_Install();
+			if ( $db_version ) {
+				$install->check_version();
+			} else {
+				$install->maybe_upgrade();
+			}
+			$this->assertTrue( $schema_installed );
+			$this->assertConditionsMet();
+		} finally {
+			$GLOBALS['wpdb'] = $previous_db;
+		}
+	}
+
+	/**
+	 * Stored versions that can require a new queue table.
+	 *
+	 * @return array
+	 */
+	public function queue_install_versions() {
+		return [
+			'fresh installation' => [ false ],
+			'already on 4.1'      => [ '4.1' ],
+		];
+	}
+
+	/**
 	 * Verify hook-scoped cleanup and automatic restart before committing the upgrade version.
 	 *
 	 * @runInSeparateProcess
@@ -197,6 +314,13 @@ class Install_Tests extends TestCase {
 	 * @param bool  $started Whether the new run could be queued.
 	 */
 	public function test_upgrade_41_replaces_the_legacy_preload_queue( $settings, $automatic, $started ) {
+		\WP_Mock::userFunction(
+			'get_site_option',
+			[
+				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'return' => 2,
+			]
+		);
 		$expected_hooks = [
 			'powered_cache_preload',
 			'powered_cache_preload_complete',
@@ -280,6 +404,13 @@ class Install_Tests extends TestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_network_upgrade_cleans_site_queues_before_saving_the_db_version() {
+		\WP_Mock::userFunction(
+			'get_site_option',
+			[
+				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'return' => 2,
+			]
+		);
 		$version = '4.0';
 		$site = 8;
 		$cancelled = [];

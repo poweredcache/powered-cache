@@ -9,6 +9,7 @@ namespace PoweredCache;
 
 use PoweredCache\Async\CachePreloader;
 use PoweredCache\Async\FullPreload;
+use PoweredCache\Async\IncrementalPreloadQueue;
 use const PoweredCache\Constants\DB_VERSION_OPTION_NAME;
 use const PoweredCache\Constants\SETTING_OPTION;
 
@@ -69,6 +70,9 @@ class Install {
 			 * @since 2.0
 			 */
 			do_action( 'powered_cache_updated' );
+		} elseif ( is_admin() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			// A site may already have the 4.1 DB version without the preload schema.
+			IncrementalPreloadQueue::maybe_install_schema();
 		}
 	}
 
@@ -292,13 +296,16 @@ class Install {
 	}
 
 	/**
-	 * Replace pending legacy preload jobs with a run managed by the full preloader.
+	 * Install the preload queue and replace pending legacy preload jobs.
 	 *
 	 * @param string|false $current_version Stored database version.
 	 * @param bool         $network_wide Whether to clean legacy jobs across the network.
 	 * @return bool Whether the queue migration can be marked complete.
 	 */
 	protected function upgrade_41( $current_version, $network_wide = false ) {
+		// The incremental queue tracks its own schema and falls back to Action Scheduler on failure.
+		IncrementalPreloadQueue::maybe_install_schema();
+
 		if ( ! $current_version || version_compare( $current_version, '4.1', '>=' ) ) {
 			return true;
 		}

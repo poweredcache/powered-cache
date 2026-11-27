@@ -7,6 +7,9 @@
 
 namespace PoweredCache;
 
+use PoweredCache\Async\FullPreload;
+use PoweredCache\Async\IncrementalPreloadQueue;
+
 /**
  * Exposes settings schema payloads for admin UI consumers.
  *
@@ -80,6 +83,16 @@ class SettingsRestController {
 				'permission_callback' => array( $this, 'can_read_manifest' ),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/settings/preload-stats',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'get_preload_stats' ),
+				'permission_callback' => array( $this, 'can_read_manifest' ),
+			)
+		);
 	}
 
 	/**
@@ -89,6 +102,31 @@ class SettingsRestController {
 	 */
 	public function can_read_manifest() {
 		return \PoweredCache\Utils\can_control_all_settings();
+	}
+
+	/**
+	 * Return full-run and site-local incremental preload status together.
+	 *
+	 * @return array
+	 */
+	public function get_preload_stats() {
+		$last_run    = FullPreload::get_last_run();
+		$incremental = IncrementalPreloadQueue::get_stats();
+		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+		if ( ! empty( $last_run['finished_at'] ) ) {
+			$last_run['finished_label'] = wp_date( $date_format, $last_run['finished_at'] );
+		}
+		if ( ! empty( $incremental['last_warmed_at'] ) ) {
+			$incremental['last_warmed_label'] = wp_date( $date_format, $incremental['last_warmed_at'] );
+		}
+
+		return [
+			'full'        => [
+				'running'  => FullPreload::is_running(),
+				'last_run' => $last_run,
+			],
+			'incremental' => $incremental,
+		];
 	}
 
 	/**

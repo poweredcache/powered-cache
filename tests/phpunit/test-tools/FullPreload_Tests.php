@@ -445,7 +445,7 @@ class FullPreload_Tests extends TestCase {
 		$preloader = \Mockery::mock( Preloader::class );
 		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturn( [ $homepage, $homepage ] );
 		$preloader->shouldReceive( 'should_preload_url' )->times( $has_filter ? 0 : 1 )->with( $homepage )->andReturn( true );
-		$preloader->shouldReceive( 'prepare_public_posts_page' )->once()->with( 0, 50, 0 )->andReturn( [] );
+		$preloader->shouldReceive( 'prepare_public_posts_page' )->once()->with( 0, 50, 0, ! $has_filter )->andReturn( [] );
 		$patches = [
 			\Patchwork\redefine( Preloader::class . '::factory', static function () use ( $preloader ) {
 				return $preloader;
@@ -532,9 +532,9 @@ class FullPreload_Tests extends TestCase {
 		$older = [ 50 => 'https://example.test/older' ];
 
 		$preloader = \Mockery::mock( Preloader::class );
-		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 0, 50, 0, '' )->andReturn( [ $urls, $date ] );
-		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 50, 50, 51, $date )->andReturn( [ $older, $date ] );
-		$preloader->shouldReceive( 'prepare_public_posts_page' )->once()->with( 50, 50, 55 )->andReturn( [ 56 => 'https://example.test/next' ] );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 0, 50, 0, '', true )->andReturn( [ $urls, $date ] );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 50, 50, 51, $date, true )->andReturn( [ $older, $date ] );
+		$preloader->shouldReceive( 'prepare_public_posts_page' )->once()->with( 50, 50, 55, false )->andReturn( [ 56 => 'https://example.test/next' ] );
 		$factory = \Patchwork\redefine(
 			Preloader::class . '::factory',
 			static function () use ( $preloader ) {
@@ -545,9 +545,13 @@ class FullPreload_Tests extends TestCase {
 		try {
 			$new_state = new \ReflectionMethod( FullPreload::class, 'new_state' );
 			$discover  = new \ReflectionMethod( FullPreload::class, 'discover' );
+			$finish    = new \ReflectionMethod( FullPreload::class, 'finish_source' );
+			$recover   = new \ReflectionMethod( FullPreload::class, 'recover_source' );
 			if ( PHP_VERSION_ID < 80100 ) {
 				$new_state->setAccessible( true );
 				$discover->setAccessible( true );
+				$finish->setAccessible( true );
+				$recover->setAccessible( true );
 			}
 			$state          = $new_state->invoke( null, '', true );
 			$state['phase'] = 'posts';
@@ -556,12 +560,25 @@ class FullPreload_Tests extends TestCase {
 			list( $state ) = $discover->invoke( null, $state, [], $settings, false );
 			$this->assertSame( 51, $state['post_id'] );
 			$this->assertSame( $date, $state['post_date'] );
+			$this->assertSame( 'warm', $state['phase'] );
+			$this->assertSame( 0, $state['offset'] );
+			$state = $finish->invoke( null, $state );
+			$this->assertSame( 'posts', $state['phase'] );
+			$this->assertSame( 50, $state['offset'] );
 			list( $next, $found ) = $discover->invoke( null, $state, [], $settings, false );
+			$this->assertSame( 'warm', $next['phase'] );
+			\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+			$recovery = $recover->invoke( null, $next );
+			$this->assertSame( 'posts', $recovery['phase'] );
+			$this->assertSame( 50, $recovery['offset'] );
+			$this->assertSame( 51, $recovery['post_id'] );
+			$this->assertSame( $date, $recovery['post_date'] );
+			$next = $finish->invoke( null, $next );
 			$this->assertSame( 'terms', $next['phase'] );
 			$this->assertSame( array_values( $older ), $found );
 
 			// A run already using ascending IDs finishes discovery in that order after updating.
-			unset( $state['post_date'] );
+			unset( $state['post_date'], $state['resume_discovery'] );
 			$state['post_id'] = 55;
 			list( $next ) = $discover->invoke( null, $state, [], $settings, false );
 			$this->assertSame( 56, $next['post_id'] );
@@ -569,6 +586,56 @@ class FullPreload_Tests extends TestCase {
 			$this->assertConditionsMet();
 		} finally {
 			\Patchwork\restore( $factory );
+		}
+	}
+
+	/**
+	 * Process the configured sitemap before returning to the selected local sources.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_sitemap_priority_preserves_local_discovery() {
+		$sitemap = 'https://example.test/sitemap.xml';
+		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'test-run' ] );
+		\WP_Mock::userFunction( 'has_filter', [ 'return' => false ] );
+		\WP_Mock::onFilter( 'powered_cache_full_preload_sitemaps' )->with( [] )->reply( [ $sitemap ] );
+		\WP_Mock::onFilter( 'powered_cache_full_preload_read_sitemap' )->with( false, $sitemap, 0 )->reply( [ 'urls' => [ 'https://example.test/from-sitemap' ] ] );
+		$preloader = \Mockery::mock( Preloader::class );
+		$worker    = \Mockery::mock( Async\CachePreloader::class );
+		$worker->shouldReceive( 'should_continue' )->once()->andReturn( true );
+		$patches = [
+			\Patchwork\redefine( Preloader::class . '::factory', static function () use ( $preloader ) {
+				return $preloader;
+			} ),
+			\Patchwork\redefine( Async\CachePreloader::class . '::factory', static function () use ( $worker ) {
+				return $worker;
+			} ),
+		];
+
+		try {
+			$new_state = new \ReflectionMethod( FullPreload::class, 'new_state' );
+			$discover  = new \ReflectionMethod( FullPreload::class, 'discover' );
+			$finish    = new \ReflectionMethod( FullPreload::class, 'finish_source' );
+			if ( PHP_VERSION_ID < 80100 ) {
+				$new_state->setAccessible( true );
+				$discover->setAccessible( true );
+				$finish->setAccessible( true );
+			}
+			$settings = [ 'enable_sitemap_preload' => true, 'preload_public_posts' => true ];
+			list( $state ) = $discover->invoke( null, $new_state->invoke( null, '', true ), [], $settings, true );
+			$this->assertSame( 'sitemap', $state['phase'] );
+			list( $state, $urls ) = $discover->invoke( null, $state, [], $settings, true );
+			$this->assertSame( [ 'https://example.test/from-sitemap' ], $urls );
+			$this->assertSame( 'warm', $state['phase'] );
+			$state = $finish->invoke( null, $state );
+			$this->assertSame( 'posts', $state['phase'] );
+			$this->assertSame( '', $state['sitemap_url'] );
+			$this->assertConditionsMet();
+		} finally {
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
 		}
 	}
 
