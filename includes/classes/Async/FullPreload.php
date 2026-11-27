@@ -37,6 +37,12 @@ class FullPreload {
 	private const WARM_TIME_BUDGET      = 10;
 	private const RECOVERY_TIME         = 60;
 
+	private const EMPTY_RESULTS = [
+		'warmed'      => 0,
+		'cached'      => 0,
+		'unconfirmed' => 0,
+	];
+
 	/**
 	 * Register workers on every request, including when automatic preload is off.
 	 */
@@ -184,6 +190,45 @@ class FullPreload {
 	}
 
 	/**
+	 * Read the saved progress without scanning the URL list or querying Action Scheduler.
+	 *
+	 * @return array
+	 */
+	public static function get_status() {
+		return self::on_scheduler_site(
+			static function () {
+				$state  = get_option( self::STATE_OPTION, [] );
+				$status = [
+					'running'     => (bool) $state,
+					'current_run' => null,
+					'last_run'    => (array) get_option( self::LAST_RUN_OPTION, [] ),
+				];
+				if ( ! $state ) {
+					return $status;
+				}
+
+				$warming = in_array( $state['phase'], [ 'warm_home', 'warm' ], true );
+				$status['current_run'] = [
+					'discovering'   => ! $warming,
+					'processed'     => $state['progress']['processed'] ?? null,
+					'pending'       => $state['progress']['pending'] ?? null,
+					'batch_pending' => null,
+					'results'       => ( $state['results'] ?? [] ) + self::EMPTY_RESULTS,
+				];
+
+				// Older in-flight runs can report the current batch without reconstructing their totals.
+				if ( ! isset( $state['progress'] ) && $warming && isset( $state['chunk'], $state['chunks'] ) && $state['chunk'] < $state['chunks'] ) {
+					$urls = self::read_chunk( $state, $state['chunk'] );
+					if ( $urls ) {
+						$status['current_run']['batch_pending'] = max( 0, count( $urls ) - $state['offset'] );
+					}
+				}
+				return $status;
+			}
+		);
+	}
+
+	/**
 	 * Update the next daily event on a schedule or page-cache change.
 	 *
 	 * @param array $settings Saved settings.
@@ -284,11 +329,7 @@ class FullPreload {
 					// Older versions saved one URL list. Rebuild using the saved run settings.
 					$state = self::reset_source( $state );
 				}
-				$state['results'] = $state['results'] ?? [
-					'warmed'      => 0,
-					'cached'      => 0,
-					'unconfirmed' => 0,
-				];
+				$state['results'] = $state['results'] ?? self::EMPTY_RESULTS;
 				$checkpoint = $state;
 				$state      = self::advance( $state, $settings );
 				if ( 'complete' === $state['phase'] ) {
@@ -393,6 +434,9 @@ class FullPreload {
 		$state['chunk']      = 0;
 		$state['offset']     = 0;
 		$state['mobile']     = false;
+		if ( isset( $state['progress'] ) ) {
+			$state['progress']['pending'] = 0;
+		}
 		return $state;
 	}
 
@@ -405,6 +449,7 @@ class FullPreload {
 	private static function reset_source( array $state ) {
 		$fresh = self::new_state( $state['language'], $state['automatic'] );
 		$fresh = array_replace( $fresh, array_intersect_key( $state, array_flip( [ 'id', 'step', 'site', 'blog_id', 'restart', 'has_warmed', 'chunk_slot', 'sitemaps', 'seen', 'results', 'local_discovery_pending' ] ) ) );
+		$fresh['progress'] = $state['progress'] ?? null;
 		$fresh = self::reset_chunks( $fresh );
 		if ( ! empty( $state['sitemap_url'] ) ) {
 			array_unshift( $fresh['sitemaps'], $state['sitemap_url'] );
@@ -425,6 +470,9 @@ class FullPreload {
 			return self::finish_source( $state );
 		}
 		self::log_run( $state, 'A URL chunk was unavailable. Rebuilding this source.' );
+		if ( isset( $state['progress']['processed_before_batch'] ) ) {
+			$state['progress']['processed'] = $state['progress']['processed_before_batch'];
+		}
 		if ( ! empty( $state['resume_discovery'] ) ) {
 			$state = array_replace( self::reset_chunks( $state ), $state['resume_discovery']['cursor'] );
 			$state['resume_discovery'] = null;
@@ -460,6 +508,9 @@ class FullPreload {
 	 * @throws \RuntimeException If a chunk cannot be saved.
 	 */
 	private static function save_chunks( array $state, array $urls ) {
+		if ( $urls && ! $state['chunks'] && isset( $state['progress'] ) ) {
+			$state['progress']['processed_before_batch'] = $state['progress']['processed'];
+		}
 		foreach ( array_chunk( $urls, self::STORED_CHUNK_SIZE ) as $chunk ) {
 			$option = self::CHUNKS_PREFIX . $state['chunk_slot'] . '_' . $state['chunks'];
 			$stored = [
@@ -470,6 +521,9 @@ class FullPreload {
 				throw new \RuntimeException( 'Powered Cache could not save a preload URL chunk.' );
 			}
 			++$state['chunks'];
+			if ( isset( $state['progress'] ) ) {
+				$state['progress']['pending'] += count( $chunk );
+			}
 		}
 		return $state;
 	}
@@ -666,6 +720,10 @@ class FullPreload {
 			}
 			if ( $variant || ! $mobile ) {
 				++$state['offset'];
+				if ( isset( $state['progress'] ) ) {
+					++$state['progress']['processed'];
+					--$state['progress']['pending'];
+				}
 			}
 			$state['mobile']     = $mobile && ! $variant;
 			$state['retry_url']  = false;
@@ -764,6 +822,9 @@ class FullPreload {
 	 * @return array
 	 */
 	private static function finish_source( array $state ) {
+		if ( isset( $state['progress'] ) ) {
+			$state['progress']['pending'] = 0;
+		}
 		if ( 'warm_home' === $state['phase'] ) {
 			$state['phase'] = ! empty( $state['local_discovery_pending'] ) && $state['sitemaps'] ? 'sitemap' : 'posts';
 			return self::reset_chunks( $state );
@@ -796,6 +857,7 @@ class FullPreload {
 			return $state;
 		}
 		$next = self::new_state( $state['language'], $state['automatic'] );
+		$next['progress'] = $state['progress'] ?? null;
 		return array_replace( $next, array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results' ] ) ), [ 'site' => $state['site'] + 1 ] );
 	}
 
@@ -837,6 +899,11 @@ class FullPreload {
 			'has_warmed' => false,
 			'due'        => 0,
 			'attempt'    => 0,
+			'progress'   => [
+				'processed'              => 0,
+				'pending'                => 0,
+				'processed_before_batch' => 0,
+			],
 		];
 	}
 

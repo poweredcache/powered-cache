@@ -2319,6 +2319,7 @@ const PreloadStatus = () => {
 	const { stats, loading, error } = state;
 	const full = stats?.full;
 	const lastRun = full?.last_run;
+	const currentRun = full?.current_run;
 	const incremental = stats?.incremental;
 
 	return (
@@ -2327,8 +2328,65 @@ const PreloadStatus = () => {
 				<p>
 					<strong>{__('Preload status', 'powered-cache')}</strong>
 				</p>
-				{full?.running && <p>{__('Full preload is in progress.', 'powered-cache')}</p>}
-				{lastRun?.finished_label && (
+				{full?.running && (
+					<div aria-live="polite">
+						<p>
+							<strong>{__('Full preload is in progress.', 'powered-cache')}</strong>
+							{currentRun?.discovering && (
+								<> {__('Discovering URLs…', 'powered-cache')}</>
+							)}
+						</p>
+						{typeof currentRun?.processed === 'number' && (
+							<p>
+								{sprintf(
+									/* translators: %s: number of URLs processed by the active run. */
+									_n(
+										'%s URL processed',
+										'%s URLs processed',
+										currentRun.processed,
+										'powered-cache',
+									),
+									currentRun.processed.toLocaleString(),
+								)}
+								{' · '}
+								{sprintf(
+									/* translators: %s: number of discovered URLs awaiting processing. */
+									_n(
+										'%s discovered URL pending',
+										'%s discovered URLs pending',
+										currentRun.pending,
+										'powered-cache',
+									),
+									currentRun.pending.toLocaleString(),
+								)}
+							</p>
+						)}
+						{typeof currentRun?.batch_pending === 'number' && (
+							<p>
+								{sprintf(
+									/* translators: %s: number of URLs remaining in the current batch. */
+									_n(
+										'%s URL pending in this batch',
+										'%s URLs pending in this batch',
+										currentRun.batch_pending,
+										'powered-cache',
+									),
+									currentRun.batch_pending.toLocaleString(),
+								)}
+							</p>
+						)}
+						{currentRun?.results && (
+							<p>
+								{sprintf(
+									/* translators: %s: result counts for the active full run. */
+									__('Cache variants checked this run. %s', 'powered-cache'),
+									preloadResultCounts(currentRun.results),
+								)}
+							</p>
+						)}
+					</div>
+				)}
+				{!full?.running && lastRun?.finished_label && (
 					<p>
 						{sprintf(
 							/* translators: 1: local date and time, 2: result counts. */
@@ -2346,8 +2404,8 @@ const PreloadStatus = () => {
 						{sprintf(
 							/* translators: %s: pending URL count. */
 							_n(
-								'%s URL pending',
-								'%s URLs pending',
+								'%s URL pending in the incremental queue',
+								'%s URLs pending in the incremental queue',
 								incremental.pending,
 								'powered-cache',
 							),

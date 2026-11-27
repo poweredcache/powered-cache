@@ -110,21 +110,18 @@ class SettingsRestController {
 	 * @return array
 	 */
 	public function get_preload_stats() {
-		$last_run    = FullPreload::get_last_run();
+		$full        = FullPreload::get_status();
 		$incremental = IncrementalPreloadQueue::get_stats();
 		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
-		if ( ! empty( $last_run['finished_at'] ) ) {
-			$last_run['finished_label'] = wp_date( $date_format, $last_run['finished_at'] );
+		if ( ! empty( $full['last_run']['finished_at'] ) ) {
+			$full['last_run']['finished_label'] = wp_date( $date_format, $full['last_run']['finished_at'] );
 		}
 		if ( ! empty( $incremental['last_warmed_at'] ) ) {
 			$incremental['last_warmed_label'] = wp_date( $date_format, $incremental['last_warmed_at'] );
 		}
 
 		return [
-			'full'        => [
-				'running'  => FullPreload::is_running(),
-				'last_run' => $last_run,
-			],
+			'full'        => $full,
 			'incremental' => $incremental,
 		];
 	}

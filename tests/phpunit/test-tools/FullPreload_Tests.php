@@ -321,6 +321,10 @@ class FullPreload_Tests extends TestCase {
 			$this->assertTrue( FullPreload::start( 'es' ) );
 			$this->assertSame( [ [ 'some-run', 0 ] ], $actions );
 			$this->assertSame( [], $pages );
+			$initial = FullPreload::get_status()['current_run'];
+			$this->assertTrue( $initial['discovering'] );
+			$this->assertSame( 0, $initial['processed'] );
+			$this->assertSame( 0, $initial['pending'] );
 			$fail = true;
 			FullPreload::run_step( ...array_shift( $actions ) );
 			$this->assertSame( [], $actions );
@@ -355,6 +359,20 @@ class FullPreload_Tests extends TestCase {
 					$this->assertSame( $before + 1, count( $request_times ) );
 					$this->assertTrue( $options['powered_cache_full_preload_state']['yielded'] );
 					$this->assertGreaterThan( $clock, $queued_at );
+					$current = FullPreload::get_status()['current_run'];
+					$this->assertFalse( $current['discovering'] );
+					$this->assertSame( 1, $current['processed'] );
+					$this->assertSame( count( $urls ), $current['pending'] );
+					$this->assertSame( 1, $current['results']['warmed'] );
+
+					$checkpoint = $options['powered_cache_full_preload_state'];
+					unset( $options['powered_cache_full_preload_state']['progress'] );
+					$legacy = FullPreload::get_status()['current_run'];
+					$this->assertNull( $legacy['processed'] );
+					$this->assertNull( $legacy['pending'] );
+					$this->assertSame( 249, $legacy['batch_pending'] );
+					$this->assertSame( $current['results'], $legacy['results'] );
+					$options['powered_cache_full_preload_state'] = $checkpoint;
 					$other_action_ready = false;
 					$yielded_to_other_action = true;
 				}
@@ -390,6 +408,7 @@ class FullPreload_Tests extends TestCase {
 				],
 				FullPreload::get_last_run()
 			);
+			$this->assertNull( FullPreload::get_status()['current_run'] );
 			$this->assertSame( [ 'powered_cache_full_preload_last_run' ], array_keys( $options ) );
 			$this->assertFalse( $recovery );
 			$log = implode( "\n", $log_messages );
@@ -568,7 +587,13 @@ class FullPreload_Tests extends TestCase {
 			list( $next, $found ) = $discover->invoke( null, $state, [], $settings, false );
 			$this->assertSame( 'warm', $next['phase'] );
 			\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+			$next['progress'] = [
+				'processed'              => 121,
+				'pending'                => 0,
+				'processed_before_batch' => 120,
+			];
 			$recovery = $recover->invoke( null, $next );
+			$this->assertSame( 120, $recovery['progress']['processed'] );
 			$this->assertSame( 'posts', $recovery['phase'] );
 			$this->assertSame( 50, $recovery['offset'] );
 			$this->assertSame( 51, $recovery['post_id'] );
