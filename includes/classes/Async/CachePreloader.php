@@ -22,6 +22,9 @@ class CachePreloader extends ActionSchedulerProcess {
 	private const RUN_TIME_BUDGET = 10;
 	// Action Scheduler allows 8,000 bytes of JSON arguments. Leave room for the retry count.
 	private const MAX_BATCH_URL_BYTES = 7980;
+	private const VARIANT_CACHED = 1;
+	private const VARIANT_WARMED = 2;
+	private const VARIANT_UNCONFIRMED = 3;
 
 	/**
 	 * Plugin settings
@@ -29,6 +32,13 @@ class CachePreloader extends ActionSchedulerProcess {
 	 * @var $settings
 	 */
 	protected $settings;
+
+	/**
+	 * Whether the most recent continuation check paused for server load.
+	 *
+	 * @var bool
+	 */
+	private $paused_for_load = false;
 
 	/**
 	 * string
@@ -165,6 +175,111 @@ class CachePreloader extends ActionSchedulerProcess {
 			return 'unconfirmed';
 		}
 		return $warmed ? 'warmed' : 'cached';
+	}
+
+	/**
+	 * Warm and verify a URL within the shared worker's time budget.
+	 *
+	 * @param string $url Page URL.
+	 * @param array  $settings Cache settings.
+	 * @param float  $deadline Worker deadline.
+	 * @param float  $next_request Earliest time for the next HTTP request.
+	 * @param int    $request_budget Remaining HTTP requests.
+	 * @param int    $variant_state Verified desktop result while the mobile request waits.
+	 * @param bool   $retried Whether this URL has already had a transient failure.
+	 * @return array|null Result or retry time. Null when the worker must yield.
+	 */
+	public function process_queue_url( $url, array $settings, $deadline, &$next_request, &$request_budget, &$variant_state, $retried ) {
+		$split     = ! empty( $settings['cache_mobile'] ) && ! empty( $settings['cache_mobile_separate_file'] );
+		$variants  = ! $split ? [ false ] : ( $variant_state ? [ true ] : [ false, true ] );
+		$gzip      = ! empty( $settings['gzip_compression'] );
+		$warmed    = $split && self::VARIANT_WARMED === $variant_state;
+		$confirmed = ! $split || self::VARIANT_UNCONFIRMED !== $variant_state;
+		foreach ( $variants as $mobile ) {
+			$variant_result = self::VARIANT_CACHED;
+			if ( ! is_url_cached( $url, $mobile, $gzip, true ) ) {
+				$variant_result = $this->warm_queue_variant( $url, $mobile, $gzip, $settings, $deadline, $next_request, $request_budget, $retried );
+				if ( null === $variant_result || is_array( $variant_result ) ) {
+					return $variant_result;
+				}
+			}
+			$confirmed = $confirmed && self::VARIANT_UNCONFIRMED !== $variant_result;
+			$warmed    = $warmed || self::VARIANT_WARMED === $variant_result;
+			if ( $split && ! $mobile ) {
+				$variant_state = $variant_result;
+				$retried       = false;
+			}
+		}
+		return [ 'result' => $confirmed ? ( $warmed ? 'warmed' : 'cached' ) : 'unconfirmed' ];
+	}
+
+	/**
+	 * Warm one cache variant respecting the site's pacing and the worker deadline.
+	 *
+	 * @param string $url Page URL.
+	 * @param bool   $mobile Whether to request the mobile variant.
+	 * @param bool   $gzip Whether to verify the compressed cache file.
+	 * @param array  $settings Cache settings.
+	 * @param float  $deadline Worker deadline.
+	 * @param float  $next_request Earliest time for the next HTTP request.
+	 * @param int    $request_budget Remaining HTTP requests.
+	 * @param bool   $retried Whether this variant already had a transient failure.
+	 * @return int|array|null Verified result, retry time, or null if the worker must yield.
+	 */
+	private function warm_queue_variant( $url, $mobile, $gzip, array $settings, $deadline, &$next_request, &$request_budget, $retried ) {
+		$started = microtime( true );
+		$delay   = $next_request - $started;
+		if ( ! $request_budget || $delay > 5 || max( $started, $next_request ) + 1 > $deadline ) {
+			return null;
+		}
+		if ( $delay > 0 ) {
+			$seconds = (int) $delay;
+			time_nanosleep( $seconds, (int) ( ( $delay - $seconds ) * 1000000000 ) );
+		}
+		$started = microtime( true );
+		$timeout = min( 3, (int) floor( $deadline - $started ) );
+		if ( $timeout < 1 ) {
+			return null;
+		}
+
+		--$request_budget;
+		$args         = $mobile ? [ 'user-agent' => Preloader::mobile_user_agent() ] : [];
+		$response     = Preloader::preload_request( $url, $args, $timeout );
+		$finished     = microtime( true );
+		$interval     = Preloader::get_request_interval( absint( $settings['preload_request_interval'] ) * 1000000 ) / 1000000;
+		$next_request = $finished + ( $finished - $started >= 1.5 ? max( 6, $interval ) : $interval );
+		$code         = (int) wp_remote_retrieve_response_code( $response );
+		if ( is_wp_error( $response ) || 408 === $code || 429 === $code || $code >= 500 ) {
+			$backoff      = max( 15, self::retry_after( $response ) );
+			$next_request = max( $next_request, $finished + $backoff );
+			\PoweredCache\Utils\log( sprintf( 'Preload request for %s returned %s.', $url, is_wp_error( $response ) ? $response->get_error_code() : $code ) );
+			return $retried ? self::VARIANT_UNCONFIRMED : [ 'retry' => (int) ceil( $next_request ) ];
+		}
+		clearstatcache();
+		return $code >= 200 && $code < 300 && is_url_cached( $url, $mobile, $gzip, true ) ? self::VARIANT_WARMED : self::VARIANT_UNCONFIRMED;
+	}
+
+	/**
+	 * Read an HTTP Retry-After delay with a bounded pause.
+	 *
+	 * @param array|\WP_Error $response HTTP response.
+	 * @return int
+	 */
+	public static function retry_after( $response ) {
+		$header = wp_remote_retrieve_header( $response, 'retry-after' );
+		if ( ! is_string( $header ) || '' === $header ) {
+			return 0;
+		}
+
+		$header = trim( $header );
+		if ( ctype_digit( $header ) ) {
+			return min( 300, (int) $header );
+		}
+		if ( ! preg_match( '/\A[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT\z/', $header ) ) {
+			return 0;
+		}
+		$date = \DateTimeImmutable::createFromFormat( 'D, d M Y H:i:s \G\M\T', $header, new \DateTimeZone( 'UTC' ) );
+		return $date ? min( 300, max( 0, $date->getTimestamp() - time() ) ) : 0;
 	}
 
 	/**
@@ -381,7 +496,7 @@ class CachePreloader extends ActionSchedulerProcess {
 			$max_allowed_load = (float) POWERED_CACHE_PRELOADER_MAX_SERVER_LOAD;
 		}
 
-		if ( $should_continue && ( $weighted_load > $max_allowed_load || $load_spike_detected ) ) {
+		if ( $should_continue && ( $weighted_load > $max_allowed_load || ( $load_spike_detected && max( $load_1min, $load_5min ) >= $max_allowed_load ) ) ) {
 			\PoweredCache\Utils\log(
 				sprintf(
 					'Preload paused: server load too high or spike detected (1min: %.2f, 5min: %.2f, 15min: %.2f, weighted: %.2f, threshold: %.2f)',
@@ -409,13 +524,25 @@ class CachePreloader extends ActionSchedulerProcess {
 		 * @return bool Whether to continue processing.
 		 * @since 3.6
 		 */
-		return (bool) apply_filters(
+		$continue = (bool) apply_filters(
 			'powered_cache_preloader_should_continue',
 			$should_continue,
 			$halted_by_load,
 			$load,
 			$max_allowed_load
 		);
+		$this->paused_for_load = ! $continue && $halted_by_load;
+		return $continue;
+	}
+
+
+	/**
+	 * Whether the worker paused for server load.
+	 *
+	 * @return bool
+	 */
+	public function paused_for_load() {
+		return $this->paused_for_load;
 	}
 
 

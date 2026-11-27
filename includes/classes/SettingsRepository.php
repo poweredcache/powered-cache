@@ -366,6 +366,12 @@ class SettingsRepository {
 				}
 
 				return $value;
+			case SettingsSchema::SANITIZE_URL_LINES:
+				if ( ! is_string( $value ) || '' === $value ) {
+					return '';
+				}
+				return trim( wp_strip_all_tags( $value ) );
+
 			case SettingsSchema::SANITIZE_TEXTAREA:
 				return $this->sanitize_textarea( $value );
 			case SettingsSchema::SANITIZE_TIME:

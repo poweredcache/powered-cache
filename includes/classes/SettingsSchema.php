@@ -28,6 +28,7 @@ class SettingsSchema {
 	const SANITIZE_INTEGER  = 'integer';
 	const SANITIZE_TEXT     = 'text';
 	const SANITIZE_TEXTAREA = 'textarea';
+	const SANITIZE_URL_LINES = 'url_lines';
 	const SANITIZE_ARRAY    = 'array';
 	const SANITIZE_ENUM     = 'enum';
 	const SANITIZE_CSS      = 'css';
@@ -119,6 +120,7 @@ class SettingsSchema {
 			'preload_homepage'                 => self::field( self::TYPE_BOOLEAN, true, 'preload', self::SANITIZE_BOOLEAN ),
 			'preload_public_posts'             => self::field( self::TYPE_BOOLEAN, true, 'preload', self::SANITIZE_BOOLEAN ),
 			'preload_public_tax'               => self::field( self::TYPE_BOOLEAN, true, 'preload', self::SANITIZE_BOOLEAN ),
+			'preload_additional_urls'          => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_URL_LINES ),
 			'enable_sitemap_preload'           => self::field( self::TYPE_BOOLEAN, false, 'preload', self::SANITIZE_BOOLEAN, true ),
 			'preload_request_interval'         => self::field( self::TYPE_INTEGER, 2, 'preload', self::SANITIZE_INTEGER ),
 			'preload_sitemap'                  => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_TEXTAREA, true, array( 'enable_sitemap_preload' ) ),

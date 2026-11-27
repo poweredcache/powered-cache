@@ -92,6 +92,7 @@ class FullPreload_Tests extends TestCase {
 		);
 		$GLOBALS['wpdb'] = $wpdb;
 
+		\Patchwork\redefine( Async\IncrementalPreloadQueue::class . '::maybe_install_schema', static function () { return false; } );
 		\WP_Mock::userFunction( 'PoweredCache\Utils\get_settings', [ 'return' => $settings ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
 		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'some-run' ] );
@@ -441,6 +442,7 @@ class FullPreload_Tests extends TestCase {
 		$options  = [];
 		$clock    = 1800000000.0;
 		$is_cached = false;
+		\Patchwork\redefine( Async\IncrementalPreloadQueue::class . '::maybe_install_schema', static function () { return false; } );
 		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'homepage-run' ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
 		\WP_Mock::userFunction( 'has_filter', [ 'return' => $has_filter ] );
@@ -656,6 +658,84 @@ class FullPreload_Tests extends TestCase {
 			$state = $finish->invoke( null, $state );
 			$this->assertSame( 'posts', $state['phase'] );
 			$this->assertSame( '', $state['sitemap_url'] );
+			$this->assertConditionsMet();
+		} finally {
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
+		}
+	}
+
+	/**
+	 * Feed WordPress, the sitemap, and explicit URLs into the same run.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_shared_run_enqueues_wordpress_sitemap_and_additional_urls() {
+		$home    = 'https://example.test/';
+		$sitemap = $home . 'sitemap.xml';
+		$post    = $home . 'product/';
+		$extra   = $home . 'landing/';
+		$batches = [];
+
+		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'shared-run' ] );
+		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
+		\WP_Mock::userFunction( 'get_home_url', [ 'return' => $home ] );
+		\WP_Mock::userFunction( 'wp_parse_url', [ 'return' => static function ( $url, $component = -1 ) {
+			return parse_url( $url, $component );
+		} ] );
+		\WP_Mock::userFunction( 'has_filter', [ 'return' => false ] );
+		\WP_Mock::onFilter( 'powered_cache_full_preload_sitemaps' )->with( [] )->reply( [ $sitemap ] );
+		\WP_Mock::onFilter( 'powered_cache_full_preload_read_sitemap' )->with( false, $sitemap, 0 )->reply( [ 'urls' => [ $post, $home . 'sitemap-only/' ] ] );
+
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturn( [ $home ] );
+		$preloader->shouldReceive( 'prepare_public_posts_page' )->once()->with( 0, 50, 0, true )->andReturn( [ 10 => $post ] );
+		$patches = [
+			\Patchwork\redefine( Preloader::class . '::factory', static function () use ( $preloader ) {
+				return $preloader;
+			} ),
+			\Patchwork\redefine( Async\CachePreloader::class . '::should_continue', function () {
+				return true;
+			} ),
+			\Patchwork\redefine( Async\IncrementalPreloadQueue::class . '::maybe_install_schema', static function () {
+				return true;
+			} ),
+			\Patchwork\redefine( Async\IncrementalPreloadQueue::class . '::enqueue_run', function ( $run_id, $urls ) use ( &$batches ) {
+				$this->assertSame( 'shared-run', $run_id );
+				$batches[] = $urls;
+			} ),
+			\Patchwork\redefine( Async\IncrementalPreloadQueue::class . '::run_discovered', static function () {
+				return [ 'due' => 0, 'waiting' => '' ];
+			} ),
+			\Patchwork\redefine( Async\IncrementalPreloadQueue::class . '::get_run_counts', static function () {
+				return [ 'cached' => 4 ];
+			} ),
+		];
+
+		try {
+			$new_state = new \ReflectionMethod( FullPreload::class, 'new_state' );
+			$advance   = new \ReflectionMethod( FullPreload::class, 'advance' );
+			if ( PHP_VERSION_ID < 80100 ) {
+				$new_state->setAccessible( true );
+				$advance->setAccessible( true );
+			}
+			$state = $new_state->invoke( null, '', false );
+			$state['results'] = [ 'cached' => 0 ];
+			$settings = [
+				'enable_sitemap_preload' => true,
+				'preload_homepage'       => true,
+				'preload_public_posts'   => true,
+				'preload_additional_urls' => "/landing/\nhttps://another.test/offsite/\n/%2e%2e/outside/",
+			];
+			for ( $step = 0; $step < 9 && 'complete' !== $state['phase']; ++$step ) {
+				$state = $advance->invoke( null, $state, $settings );
+			}
+			$this->assertSame( 'complete', $state['phase'] );
+			$this->assertSame( [ [ $home, $extra ], [ $post, $home . 'sitemap-only/' ], [ $post ] ], $batches );
+			$this->assertSame( 4, $state['progress']['processed'] );
+			$this->assertSame( [ 'cached' => 4 ], $state['results'] );
 			$this->assertConditionsMet();
 		} finally {
 			foreach ( $patches as $patch ) {

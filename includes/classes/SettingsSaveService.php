@@ -70,7 +70,7 @@ class SettingsSaveService {
 
 		$settings += array_intersect_key(
 			$old_settings,
-			array_fill_keys( [ 'preload_full_mode', 'preload_schedule_time' ], true )
+			array_fill_keys( [ 'preload_full_mode', 'preload_schedule_time', 'preload_additional_urls' ], true )
 		);
 		$settings = SettingsSchema::enforce_editable( $settings, $old_settings );
 
@@ -208,6 +208,7 @@ class SettingsSaveService {
 			'preload_homepage',
 			'preload_public_posts',
 			'preload_public_tax',
+			'preload_additional_urls',
 			'enable_sitemap_preload',
 			'preload_sitemap',
 		);

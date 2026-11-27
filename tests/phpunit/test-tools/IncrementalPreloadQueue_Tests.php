@@ -38,7 +38,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_catalog_import_persists_one_row_per_url_and_wakes_the_worker_once() {
-		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '2' ] );
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '5' ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 3 ] );
 		\WP_Mock::userFunction( 'get_current_network_id', [ 'return' => 2 ] );
 		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'import-test-token' ] );
@@ -119,10 +119,11 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 			'enable_page_cache'   => true,
 		];
 		$due = time() + 10;
-		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '2' ] );
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '5' ] );
 		\WP_Mock::userFunction( 'get_current_network_id', [ 'return' => 2 ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 3 ] );
 		\WP_Mock::userFunction( 'PoweredCache\Utils\get_settings', [ 'return' => $settings ] );
+		\WP_Mock::userFunction( 'get_transient', [ 'return' => false ] );
 		\WP_Mock::userFunction( 'wp_next_scheduled', [ 'return' => true ] );
 		\WP_Mock::userFunction( 'as_get_scheduled_actions', [ 'return' => [] ] );
 		\WP_Mock::onFilter( 'powered_cache_preload_action_priority' )->with( 20 )->reply( 20 );
@@ -152,6 +153,8 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 					'url' => $url,
 					'url_hash' => $hash,
 					'token' => 'before-purge',
+					'retry_at' => 0,
+					'variant_state' => 0,
 				],
 			]
 		);
@@ -160,11 +163,11 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 			->andReturnUsing(
 				function ( $query ) use ( $hash ) {
 					list( $sql, $args ) = $query;
-					$this->assertStringContainsString( 'SET due = 0, last_result = %s, last_checked_at = %d, last_warmed_at = GREATEST(last_warmed_at, %d)', $sql );
-					$this->assertStringContainsString( 'AND token = %s AND due > 0', $sql );
+					$this->assertStringContainsString( 'SET due = 0, retry_at = 0, variant_state = 0, last_result = %s, last_checked_at = %d, last_warmed_at = GREATEST(last_warmed_at, %d)', $sql );
+					$this->assertStringContainsString( 'AND token = %s', $sql );
 					$this->assertSame( [ 'wp_powered_cache_preload_queue', 'warmed' ], array_slice( $args, 0, 2 ) );
 					$this->assertSame( $args[2], $args[3] );
-					$this->assertSame( [ 2, 3, $hash, 'before-purge' ], array_slice( $args, 4 ) );
+					$this->assertSame( [ 2, 3, $hash, 'before-purge' ], array_slice( $args, 5 ) );
 					return 0; // A newer token has replaced the row the worker saw.
 				}
 			);
@@ -173,7 +176,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 		$preloader->shouldReceive( 'should_preload_url' )->once()->with( $url )->andReturn( true );
 		$worker = \Mockery::mock( CachePreloader::class );
 		$worker->shouldReceive( 'should_continue' )->once()->andReturn( true );
-		$worker->shouldReceive( 'process_incremental_url' )->once()->with( $url, $settings, true )->andReturn( 'warmed' );
+		$worker->shouldReceive( 'process_queue_url' )->once()->with( $url, $settings, \Mockery::type( 'float' ), 0.0, 4, 0, false )->andReturn( [ 'result' => 'warmed' ] );
 		$factory = \Patchwork\redefine(
 			Preloader::class . '::factory',
 			static function () use ( $preloader ) {
@@ -198,6 +201,61 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 			\Patchwork\restore( $worker_factory );
 		}
 	}
+	/**
+	 * A long interval resumes at the mobile variant even when the desktop file was absent.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_worker_resumes_the_mobile_variant_after_yielding() {
+		$url      = 'https://example.test/product/';
+		$settings = [
+			'cache_mobile'               => true,
+			'cache_mobile_separate_file' => true,
+			'preload_request_interval'   => 20,
+		];
+		$clock    = 1800000000.0;
+		$requests = [];
+		\WP_Mock::userFunction( 'PoweredCache\Async\microtime', [ 'return' => static function () use ( &$clock ) {
+			return $clock;
+		} ] );
+		\WP_Mock::userFunction( 'absint', [ 'return_arg' => 0 ] );
+		\WP_Mock::userFunction( 'is_wp_error', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'wp_remote_retrieve_response_code', [ 'return' => 200 ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\is_url_cached', [ 'return' => false ] );
+		\WP_Mock::onFilter( 'powered_cache_preload_request_interval' )->with( 20000000 )->reply( 20000000 );
+		$patches = [
+			\Patchwork\redefine( Preloader::class . '::mobile_user_agent', static function () {
+				return 'Mobile';
+			} ),
+			\Patchwork\redefine( Preloader::class . '::preload_request', function ( $request_url, $args ) use ( $url, &$requests ) {
+				$this->assertSame( $url, $request_url );
+				$requests[] = $args;
+				return [];
+			} ),
+		];
+
+		try {
+			$worker        = \Mockery::mock( CachePreloader::class )->makePartial();
+			$next_request  = 0.0;
+			$budget        = 4;
+			$variant_state = 0;
+			$this->assertNull( $worker->process_queue_url( $url, $settings, $clock + 10, $next_request, $budget, $variant_state, false ) );
+			$this->assertNotSame( 0, $variant_state );
+			$this->assertSame( [ [] ], $requests );
+
+			$clock  = $next_request;
+			$budget = 4;
+			$this->assertSame( [ 'result' => 'unconfirmed' ], $worker->process_queue_url( $url, $settings, $clock + 10, $next_request, $budget, $variant_state, false ) );
+			$this->assertSame( [ [], [ 'user-agent' => 'Mobile' ] ], $requests );
+			$this->assertConditionsMet();
+		} finally {
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
+		}
+	}
+
 	/**
 	 * A failed table installation leaves the entire batch for the legacy fallback.
 	 *
@@ -239,7 +297,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 	 */
 	public function test_recovery_schedules_a_missing_worker() {
 		$due = time() + 10;
-		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '2' ] );
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '5' ] );
 		\WP_Mock::userFunction( 'get_current_network_id', [ 'return' => 2 ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 3 ] );
 		\WP_Mock::userFunction( 'wp_next_scheduled', [ 'return' => false ] );
@@ -280,7 +338,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'update_site_option',
 			[
-				'args' => [ 'powered_cache_incremental_preload_installed', 2 ],
+				'args' => [ 'powered_cache_incremental_preload_installed', 5 ],
 				'times' => 1,
 				'return' => true,
 			]
@@ -301,12 +359,19 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 			}
 		);
 		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'last\_warmed\_at' ] ] )->andReturn( null );
-		$wpdb->shouldReceive( 'suppress_errors' )->twice()->andReturn( false );
-		$wpdb->shouldReceive( 'query' )->twice()->andReturnUsing(
+		$wpdb->shouldReceive( 'esc_like' )->with( 'run_id' )->once()->andReturn( 'run\_id' );
+		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'run\_id' ] ] )->andReturn( null );
+		$wpdb->shouldReceive( 'suppress_errors' )->times( 4 )->andReturn( false );
+		$wpdb->shouldReceive( 'query' )->times( 3 )->andReturnUsing(
 			function ( $query ) {
 				if ( 0 === strpos( $query[0], 'ALTER TABLE' ) ) {
-					$this->assertStringContainsString( "ADD COLUMN last_result varchar(16) NOT NULL DEFAULT ''", $query[0] );
-					$this->assertStringContainsString( 'ADD COLUMN last_warmed_at bigint unsigned NOT NULL DEFAULT 0', $query[0] );
+					if ( false !== strpos( $query[0], 'ADD COLUMN run_id' ) ) {
+						$this->assertStringContainsString( 'ADD KEY full_run (network_id, site_id, run_id, run_result, url_hash)', $query[0] );
+						$this->assertStringContainsString( 'ADD COLUMN run_queued_at', $query[0] );
+					} else {
+						$this->assertStringContainsString( "ADD COLUMN last_result varchar(16) NOT NULL DEFAULT ''", $query[0] );
+						$this->assertStringContainsString( 'ADD COLUMN last_warmed_at bigint unsigned NOT NULL DEFAULT 0', $query[0] );
+					}
 					$this->assertSame( [ 'wp_powered_cache_preload_queue' ], $query[1] );
 					return 0;
 				}
@@ -332,7 +397,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_stats_and_cleanup_scope_history_to_the_current_site() {
-		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '2' ] );
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '5' ] );
 		\WP_Mock::userFunction( 'get_current_network_id', [ 'return' => 2 ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 3 ] );
 		\WP_Mock::userFunction( 'wp_next_scheduled', [ 'return' => false ] );
@@ -369,7 +434,8 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 			function ( $query ) {
 				$this->assertStringContainsString( 'AND due = 0 AND last_checked_at < %d', $query[0] );
 				$this->assertSame( [ 'wp_powered_cache_preload_queue', 2, 3 ], array_slice( $query[1], 0, 3 ) );
-				$this->assertSame( 500, $query[1][4] );
+				$this->assertSame( $query[1][3], $query[1][4] );
+				$this->assertSame( 500, $query[1][5] );
 				return 500;
 			}
 		);

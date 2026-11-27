@@ -467,6 +467,9 @@ function sanitize_options( $options ) {
 	$sanitized_options['preload_public_tax']             = ! empty( $options['preload_public_tax'] );
 	$sanitized_options['enable_sitemap_preload']         = ! empty( $options['enable_sitemap_preload'] );
 	$sanitized_options['preload_request_interval']       = absint( $options['preload_request_interval'] );
+	if ( isset( $options['preload_additional_urls'] ) && is_string( $options['preload_additional_urls'] ) ) {
+		$sanitized_options['preload_additional_urls'] = trim( wp_strip_all_tags( $options['preload_additional_urls'] ) );
+	}
 	$sanitized_options['preload_sitemap']                = sanitize_textarea_field( $options['preload_sitemap'] );
 	$sanitized_options['prefetch_dns']                   = sanitize_textarea_field( $options['prefetch_dns'] );
 	$sanitized_options['preconnect_resource']            = sanitize_textarea_field( $options['preconnect_resource'] );

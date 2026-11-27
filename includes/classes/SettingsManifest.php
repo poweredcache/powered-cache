@@ -208,7 +208,7 @@ class SettingsManifest {
 			return 'list';
 		}
 
-		if ( SettingsSchema::SANITIZE_TEXTAREA === $field['sanitizer'] ) {
+		if ( in_array( $field['sanitizer'], [ SettingsSchema::SANITIZE_TEXTAREA, SettingsSchema::SANITIZE_URL_LINES ], true ) ) {
 			return 'textarea';
 		}
 
@@ -704,6 +704,12 @@ class SettingsManifest {
 				'control_label' => 'Include public archives',
 				'description'   => 'Warm public category, tag, and taxonomy archive URLs.',
 				'group'         => 'Preload',
+			),
+			'preload_additional_urls'        => array(
+				'label'       => 'Additional Preload URLs',
+				'description' => 'Enter one URL or site-relative path per line. The URLs must belong to this site.',
+				'placeholder' => "/contact/\n/landing-page/",
+				'group'       => 'Preload',
 			),
 			'enable_sitemap_preload'         => array(
 				'label'               => 'Sitemap Preload',

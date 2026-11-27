@@ -990,6 +990,34 @@ class Preloader {
 	}
 
 	/**
+	 * Resolve manually configured URLs against the current WordPress site.
+	 *
+	 * @param string $value URL or site-relative path per line.
+	 * @return array
+	 */
+	public static function parse_additional_urls( $value ) {
+		$home = rtrim( get_home_url(), '/' );
+		$base = rtrim( (string) wp_parse_url( $home, PHP_URL_PATH ), '/' );
+		$urls = [];
+		foreach ( preg_split( '/\R/', (string) $value, -1, PREG_SPLIT_NO_EMPTY ) as $line ) {
+			$line = trim( $line );
+			if ( ! $line || preg_match( '/[\x00-\x20\x7f<>#]/', $line ) || false !== strpos( $line, chr( 92 ) ) ) {
+				continue;
+			}
+			$url = '/' === $line[0] && 0 !== strpos( $line, '//' ) ? $home . $line : $line;
+			if ( ! self::is_home_origin( $url ) || ! filter_var( $url, FILTER_VALIDATE_URL ) ) {
+				continue;
+			}
+			$path = rawurldecode( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+			if ( preg_match( '~(?:^|/)\.{1,2}(?:/|$)~', $path ) || false !== strpos( $path, chr( 92 ) ) || ( $base && $base !== $path && 0 !== strpos( $path, $base . '/' ) ) ) {
+				continue;
+			}
+			$urls[ $url ] = true;
+		}
+		return array_keys( $urls );
+	}
+
+	/**
 	 * Match the configured site origin, including its scheme and effective port.
 	 *
 	 * @param string $url Request URL.

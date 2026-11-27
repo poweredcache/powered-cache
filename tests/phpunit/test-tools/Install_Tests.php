@@ -143,7 +143,7 @@ class Install_Tests extends TestCase {
 			'get_site_option',
 			[
 				'args'   => [ 'powered_cache_incremental_preload_installed' ],
-				'return' => 2,
+				'return' => 5,
 			]
 		);
 		\WP_Mock::userFunction(
@@ -232,7 +232,7 @@ class Install_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'update_site_option',
 			[
-				'args'   => [ 'powered_cache_incremental_preload_installed', 2 ],
+				'args'   => [ 'powered_cache_incremental_preload_installed', 5 ],
 				'times'  => 1,
 				'return' => static function () use ( &$schema_installed ) {
 					$schema_installed = true;
@@ -274,6 +274,8 @@ class Install_Tests extends TestCase {
 			}
 		);
 		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'last\_warmed\_at' ] ] )->andReturn( 'last_warmed_at' );
+		$wpdb->shouldReceive( 'esc_like' )->once()->with( 'run_id' )->andReturn( 'run\_id' );
+		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'run\_id' ] ] )->andReturn( 'run_id' );
 
 		$previous_db = $GLOBALS['wpdb'] ?? null;
 		$GLOBALS['wpdb'] = $wpdb;
@@ -318,7 +320,7 @@ class Install_Tests extends TestCase {
 			'get_site_option',
 			[
 				'args'   => [ 'powered_cache_incremental_preload_installed' ],
-				'return' => 2,
+				'return' => 5,
 			]
 		);
 		$expected_hooks = [
@@ -408,7 +410,7 @@ class Install_Tests extends TestCase {
 			'get_site_option',
 			[
 				'args'   => [ 'powered_cache_incremental_preload_installed' ],
-				'return' => 2,
+				'return' => 5,
 			]
 		);
 		$version = '4.0';
