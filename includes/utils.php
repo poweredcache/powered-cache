@@ -575,6 +575,48 @@ function mobile_prefixes() {
 
 
 /**
+ * Collect the URLs that belong to a post itself.
+ *
+ * @param int $post_id Post ID.
+ * @return array
+ */
+function get_post_cache_urls( $post_id ) {
+	$permalink = get_permalink( $post_id );
+	if ( ! $permalink ) {
+		return [];
+	}
+
+	$urls             = [ $permalink ];
+	$post_type        = get_post_type( $post_id );
+	$post_type_object = get_post_type_object( $post_type );
+	if ( ! empty( $post_type_object->show_in_rest ) ) {
+		$post_type_base = $post_type_object->rest_base ? $post_type_object->rest_base : $post_type_object->name;
+		$urls[] = get_rest_url() . 'wp/v2/' . $post_type_base . '/' . $post_id . '/';
+	} elseif ( in_array( $post_type, [ 'post', 'page' ], true ) ) {
+		$urls[] = get_rest_url() . 'wp/v2/' . $post_type . 's/' . $post_id . '/';
+	}
+
+	if ( function_exists( 'amp_get_permalink' ) ) {
+		$urls[] = amp_get_permalink( $post_id );
+	}
+	if ( defined( 'AMPFORWP_AMP_QUERY_VAR' ) ) {
+		$urls[] = $permalink . 'amp/';
+	}
+	if ( 'post' === $post_type ) {
+		$urls[] = get_post_comments_feed_link( $post_id );
+	}
+
+	if ( 'trash' === get_post_status( $post_id ) ) {
+		$trash_permalink = str_replace( '__trashed', '', $permalink );
+		$urls[] = $trash_permalink;
+		$urls[] = $trash_permalink . 'feed/';
+	}
+
+	return array_values( array_filter( $urls ) );
+}
+
+
+/**
  * Collect post related urls
  *
  * @param int $post_id Post ID
@@ -596,39 +638,11 @@ function get_post_related_urls( $post_id ) {
 
 	$related_urls = [];
 
-	if ( false !== get_permalink( $post_id ) && in_array( $post_status, $valid_post_statuses, true ) && ! in_array( $post_type, $excluded_post_types, true ) ) {
-		// Add the post URL.
-		$related_urls[] = get_permalink( $post_id );
+	if ( in_array( $post_status, $valid_post_statuses, true ) && ! in_array( $post_type, $excluded_post_types, true ) ) {
+		$related_urls = get_post_cache_urls( $post_id );
+	}
 
-		// Add REST API URL if applicable.
-		if ( $rest_api_route ) {
-			$post_type_object = get_post_type_object( $post_type );
-			if ( ! empty( $post_type_object->show_in_rest ) ) {
-				$post_type_base = $post_type_object->rest_base ? $post_type_object->rest_base : $post_type_object->name;
-				$related_urls[] = get_rest_url() . $rest_api_route . '/' . $post_type_base . '/' . $post_id . '/';
-			} elseif ( in_array( $post_type, [ 'post', 'page' ], true ) ) {
-				$related_urls[] = get_rest_url() . $rest_api_route . '/' . $post_type . 's/' . $post_id . '/';
-			}
-		}
-
-		// Add AMP URL if AMP plugin is active.
-		if ( function_exists( 'amp_get_permalink' ) ) {
-			$related_urls[] = amp_get_permalink( $post_id );
-		}
-
-		// Regular AMP url for posts if ant of the following are active:
-		// https://wordpress.org/plugins/accelerated-mobile-pages/
-		if ( defined( 'AMPFORWP_AMP_QUERY_VAR' ) ) {
-			$related_urls[] = get_permalink( $post_id ) . 'amp/';
-		}
-
-		// Handle trashed post URLs.
-		if ( 'trash' === $post_status ) {
-			$trash_permalink = str_replace( '__trashed', '', get_permalink( $post_id ) );
-			$related_urls[]  = $trash_permalink;
-			$related_urls[]  = $trash_permalink . 'feed/';
-		}
-
+	if ( $related_urls ) {
 		$taxonomies = get_object_taxonomies( get_post_type( $post_id ), 'objects' );
 
 		// Purge terms associated with the post.
@@ -661,7 +675,7 @@ function get_post_related_urls( $post_id ) {
 				$ancestors = (array) get_ancestors( $term->term_id, $taxonomy->name );
 				foreach ( $ancestors as $ancestor ) {
 					$ancestor_object = get_term( $ancestor, $taxonomy->name );
-					if ( ! is_a( $ancestor, '\WP_Term' ) ) {
+					if ( ! ( $ancestor_object instanceof \WP_Term ) ) {
 						continue;
 					}
 
@@ -693,7 +707,6 @@ function get_post_related_urls( $post_id ) {
 				get_bloginfo_rss( 'rss2_url' ),
 				get_bloginfo_rss( 'atom_url' ),
 				get_bloginfo_rss( 'comments_rss2_url' ),
-				get_post_comments_feed_link( $post_id ),
 			];
 			$related_urls = array_merge( $related_urls, $feed_urls );
 		}

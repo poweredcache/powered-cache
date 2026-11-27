@@ -273,6 +273,7 @@ class Preloader_Tests extends TestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_queue_skips_rejected_request_uris() {
+		\WP_Mock::userFunction( 'get_post_status', [ 'return' => 'publish' ] );
 		\WP_Mock::userFunction( 'PoweredCache\Utils\get_settings', [ 'return' => [ 'rejected_uri' => '/private/*' ] ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
 		\WP_Mock::userFunction( 'get_permalink', [ 'return' => false ] );
@@ -540,6 +541,14 @@ class Preloader_Tests extends TestCase {
 
 		\WP_Mock::userFunction( 'get_permalink', [ 'args' => [ 123 ], 'return' => $permalink ] );
 		\WP_Mock::userFunction(
+			'PoweredCache\Utils\get_post_cache_urls',
+			[
+				'args'   => [ 123 ],
+				'times'  => $store_available ? 0 : 1,
+				'return' => [ $permalink ],
+			]
+		);
+		\WP_Mock::userFunction(
 			'wp_schedule_single_event',
 			[
 				'times' => $store_available ? 0 : 1,
@@ -551,8 +560,9 @@ class Preloader_Tests extends TestCase {
 					),
 					Constants\DEFERRED_PRELOAD_QUEUE_CRON_NAME,
 					[
-						'post_id' => 123,
-						'urls'    => $expected,
+						'post_id'   => 123,
+						'urls'      => $expected,
+						'post_urls' => [ $permalink ],
 					],
 				],
 			]
@@ -573,6 +583,60 @@ class Preloader_Tests extends TestCase {
 		} finally {
 			\Patchwork\restore( $queue );
 		}
+	}
+
+	/**
+	 * Discard the removed post even when WordPress still has its permalink cached.
+	 */
+	public function test_removed_post_does_not_enter_incremental_preload() {
+		$removed = 'https://example.test/deleted/';
+		$home = 'https://example.test/';
+		\WP_Mock::userFunction( 'get_permalink', [ 'times' => 0 ] );
+		\WP_Mock::userFunction(
+			'get_post_status',
+			[
+				'args'   => [ 123 ],
+				'return' => false,
+			]
+		);
+
+		$queue = \Patchwork\redefine(
+			Async\IncrementalPreloadQueue::class . '::enqueue',
+			function ( $urls ) use ( $home ) {
+				$this->assertSame( [ $home ], $urls );
+				return [];
+			}
+		);
+		try {
+			$preloader = \Mockery::mock( Preloader::class )->makePartial();
+			$preloader->shouldReceive( 'should_preload_url' )->once()->with( $home )->andReturn( true );
+			$preloader->deferred_preload_queue( 123, [ $removed, $home ], [ $removed, $home ], [ $removed ] );
+			$preloader->shouldAllowMockingProtectedMethods();
+			$preloader->shouldReceive( 'add_url_to_preload_queue' )->once()->with( $home );
+			$preloader->add_purged_urls_to_preload_queue( 123, [ $removed, $home ], [ $removed ] );
+			$this->assertConditionsMet();
+		} finally {
+			\Patchwork\restore( $queue );
+		}
+	}
+
+	/**
+	 * A legacy cron event can still warm related pages when the post becomes a draft.
+	 */
+	public function test_legacy_deferred_preload_only_warms_related_urls_for_a_draft() {
+		$permalink = 'https://example.test/?p=123';
+		$home      = 'https://example.test/';
+		$archive   = 'https://example.test/category/news/';
+
+		\WP_Mock::userFunction( 'get_post_status', [ 'args' => [ 123 ], 'return' => 'draft' ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\get_post_cache_urls', [ 'args' => [ 123 ], 'return' => [ $permalink ] ] );
+
+		$preloader = \Mockery::mock( Preloader::class )->makePartial()->shouldAllowMockingProtectedMethods();
+		$preloader->shouldReceive( 'add_url_to_preload_queue' )->once()->with( $home );
+		$preloader->shouldReceive( 'add_url_to_preload_queue' )->once()->with( $archive );
+
+		$preloader->add_purged_urls_to_preload_queue( 123, [ $permalink, $home, $archive ] );
+		$this->assertConditionsMet();
 	}
 
 	/**

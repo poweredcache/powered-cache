@@ -8,11 +8,13 @@
 namespace PoweredCache;
 
 use PoweredCache\Async\CachePurger;
+use PoweredCache\Async\IncrementalPreloadQueue;
 use PoweredCache\Optimizer\Helper;
 use const PoweredCache\Constants\POST_META_DISABLE_CACHE_KEY;
 use function PoweredCache\Utils\clean_page_cache_dir;
 use function PoweredCache\Utils\clean_site_cache_dir;
 use function PoweredCache\Utils\delete_page_cache;
+use function PoweredCache\Utils\get_post_cache_urls;
 use function PoweredCache\Utils\get_post_related_urls;
 use const PoweredCache\Constants\PURGE_CACHE_PLUGIN_NOTICE_TRANSIENT;
 
@@ -41,6 +43,13 @@ class AdvancedCache {
 	 * @var CachePurger
 	 */
 	private $cache_purger;
+
+	/**
+	 * URLs collected before a published post is removed.
+	 *
+	 * @var array
+	 */
+	private $removed_posts = [];
 
 	/**
 	 * Return an instance of the current class
@@ -78,6 +87,9 @@ class AdvancedCache {
 		add_action( 'admin_post_powered_cache_purge_page_cache', array( $this, 'purge_page_cache' ) );
 		add_action( 'admin_post_powered_cache_purge_page_cache_network', array( $this, 'purge_page_cache_network_wide' ) );
 		add_action( 'transition_post_status', array( $this, 'purge_on_post_update' ), 9999, 3 );
+		add_action( 'wp_trash_post', [ $this, 'remember_removed_post' ] );
+		add_action( 'before_delete_post', [ $this, 'remember_removed_post' ] );
+		add_action( 'deleted_post', [ $this, 'purge_saved_post_urls' ] );
 		add_action( 'switch_theme', array( $this, 'purge_on_switch_theme' ) );
 		add_action( 'wp_set_comment_status', array( $this, 'purge_post_on_comment_update' ) );
 		add_action( 'edit_comment', array( $this, 'purge_post_on_comment_update' ) );
@@ -214,6 +226,39 @@ class AdvancedCache {
 	}
 
 	/**
+	 * Capture a published post's URLs before WordPress changes its slug or removes its terms.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public function remember_removed_post( $post_id ) {
+		$post = get_post( $post_id );
+		if ( ! $post || 'publish' !== $post->post_status || ! is_post_type_viewable( $post->post_type ) ) {
+			return;
+		}
+
+		$key = get_current_blog_id() . ':' . $post_id;
+		$this->removed_posts[ $key ] = [ get_post_related_urls( $post_id ), get_post_cache_urls( $post_id ) ];
+	}
+
+	/**
+	 * Purge the URLs captured before a published post was removed.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool Whether there were captured URLs to purge.
+	 */
+	public function purge_saved_post_urls( $post_id ) {
+		$key = get_current_blog_id() . ':' . $post_id;
+		if ( ! isset( $this->removed_posts[ $key ] ) ) {
+			return false;
+		}
+
+		[ $urls, $removed_urls ] = $this->removed_posts[ $key ];
+		unset( $this->removed_posts[ $key ] );
+		$this->purge_post_urls( $post_id, $urls, $removed_urls );
+		return true;
+	}
+
+	/**
 	 * Purge post related page cache
 	 *
 	 * @param int $post_id Post ID
@@ -239,8 +284,24 @@ class AdvancedCache {
 			return;
 		}
 
-		$urls = get_post_related_urls( $post_id );
+		$trashed = 'trash' === $current_post->post_status;
+		if ( $trashed && $this->purge_saved_post_urls( $post_id ) ) {
+			return;
+		}
 
+		// Direct status writes can trash a post without firing wp_trash_post.
+		$removed_urls = $trashed ? get_post_cache_urls( $post_id ) : [];
+		$this->purge_post_urls( $post_id, get_post_related_urls( $post_id ), $removed_urls );
+	}
+
+	/**
+	 * Purge the selected URLs and notify consumers of the invalidation.
+	 *
+	 * @param int   $post_id Post ID.
+	 * @param array $urls Related URLs.
+	 * @param array $removed_urls Post URLs that must no longer be preloaded.
+	 */
+	private function purge_post_urls( $post_id, array $urls, array $removed_urls = [] ) {
 		/**
 		 * Page cache purge urls.
 		 *
@@ -252,9 +313,13 @@ class AdvancedCache {
 		 * @return {array} New value
 		 * @since  1.0
 		 */
-		$urls         = apply_filters( 'powered_cache_advanced_cache_purge_urls', $urls, $post_id );
-		$deleted_urls = [];
+		$urls = apply_filters( 'powered_cache_advanced_cache_purge_urls', $urls, $post_id );
+		if ( $removed_urls ) {
+			IncrementalPreloadQueue::remove_urls( $removed_urls );
+			$urls = array_values( array_unique( array_merge( $urls, $removed_urls ) ) );
+		}
 
+		$deleted_urls = [];
 		if ( $this->settings['async_cache_cleaning'] ) {
 			$this->cache_purger->push_to_queue(
 				[
@@ -280,10 +345,11 @@ class AdvancedCache {
 		 * @param {int} $post_id The Post ID.
 		 * @param {array} $deleted_urls The list of purged urls with the updated post.
 		 * @param {array} $urls The list of urls that will be purged. @since 3.6
+		 * @param {array} $removed_urls URLs that should not be preloaded again. @since 4.1
 		 *
 		 * @since 1.0
 		 */
-		do_action( 'powered_cache_advanced_cache_purge_post', $post_id, $deleted_urls, $urls );
+		do_action( 'powered_cache_advanced_cache_purge_post', $post_id, $deleted_urls, $urls, $removed_urls );
 	}
 
 	/**

@@ -244,6 +244,32 @@ class IncrementalPreloadQueue {
 	}
 
 	/**
+	 * Discard pending work and history for exact URLs on the current site.
+	 *
+	 * @param array $urls URLs that have been removed.
+	 */
+	public static function remove_urls( array $urls ) {
+		if ( ! $urls || ! get_site_option( self::SCHEMA_VERSION_OPTION ) ) {
+			return;
+		}
+
+		global $wpdb;
+		$hashes       = array_map(
+			static function ( $url ) {
+				return hash( 'sha256', $url );
+			},
+			$urls
+		);
+		$placeholders = implode( ', ', array_fill( 0, count( $hashes ), '%s' ) );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$removed = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE network_id = %d AND site_id = %d AND url_hash IN ({$placeholders})", self::table(), get_current_network_id(), get_current_blog_id(), ...array_values( $hashes ) ) );
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		if ( false === $removed ) {
+			log( 'Could not remove deleted URLs from the incremental preload queue.' );
+		}
+	}
+
+	/**
 	 * Remove expired results in bounded batches and leave pending URLs in place.
 	 */
 	public static function cleanup() {

@@ -11,6 +11,7 @@ use PoweredCache\Async\ActionSchedulerProcess;
 use PoweredCache\Async\CachePreloader;
 use PoweredCache\Async\FullPreload;
 use PoweredCache\Async\IncrementalPreloadQueue;
+use function PoweredCache\Utils\get_post_cache_urls;
 use function PoweredCache\Utils\permalink_structure_has_trailingslash;
 use function PoweredCache\Utils\site_cache_dir;
 use const PoweredCache\Constants\DEFERRED_PRELOAD_QUEUE_CRON_NAME;
@@ -94,9 +95,9 @@ class Preloader {
 			add_action( 'powered_cache_full_purge_completed', [ $this, 'setup_preload_queue' ] );
 			add_action( 'powered_cache_clean_site_cache_dir', [ $this, 'setup_preload_queue' ] );
 		}
-		add_action( 'powered_cache_advanced_cache_purge_post', [ $this, 'deferred_preload_queue' ], 10, 3 );
+		add_action( 'powered_cache_advanced_cache_purge_post', [ $this, 'deferred_preload_queue' ], 10, 4 );
 		add_action( 'powered_cache_expired_files_deleted', [ $this, 'add_expired_urls_to_preload_queue' ], 10, 2 );
-		add_action( DEFERRED_PRELOAD_QUEUE_CRON_NAME, [ $this, 'add_purged_urls_to_preload_queue' ], 10, 2 );
+		add_action( DEFERRED_PRELOAD_QUEUE_CRON_NAME, [ $this, 'add_purged_urls_to_preload_queue' ], 10, 3 );
 		add_action( 'shutdown', [ $this, 'dispatch_preload_queue' ], 0 );
 	}
 
@@ -261,22 +262,29 @@ class Preloader {
 	 * @param int   $post_id      Post ID.
 	 * @param array $deleted_urls The URL list of related pages that were purged.
 	 * @param array $urls         The full URL list of related pages to preload.
+	 * @param array $removed_urls URLs that must no longer be preloaded.
 	 *
 	 * @since 3.6
 	 */
-	public function deferred_preload_queue( $post_id, $deleted_urls, $urls = [] ) {
-		$related   = empty( $urls ) ? $deleted_urls : $urls;
-		$permalink = get_permalink( $post_id );
-		$eligible  = array_filter( array_merge( [ $permalink ], $related ), [ $this, 'should_preload_url' ] );
+	public function deferred_preload_queue( $post_id, $deleted_urls, $urls = [], $removed_urls = [] ) {
+		$related = empty( $urls ) ? $deleted_urls : $urls;
+		if ( $removed_urls ) {
+			$related = array_diff( $related, $removed_urls );
+			$post_id = 0;
+		} elseif ( $post_id ) {
+			array_unshift( $related, get_permalink( $post_id ) );
+		}
+		$eligible  = array_values( array_filter( $related, [ $this, 'should_preload_url' ] ) );
 		$remaining = IncrementalPreloadQueue::enqueue( $eligible );
 		if ( $remaining ) {
-			// Keep the existing deferred path available on hosts that cannot use the table.
+			// Keep a snapshot of the post URLs in case its status changes before cron runs.
 			wp_schedule_single_event(
 				time() + 10,
 				DEFERRED_PRELOAD_QUEUE_CRON_NAME,
 				[
-					'post_id' => $post_id,
-					'urls'    => $remaining,
+					'post_id'   => $post_id,
+					'urls'      => $remaining,
+					'post_urls' => $post_id ? get_post_cache_urls( $post_id ) : [],
 				]
 			);
 		}
@@ -286,21 +294,24 @@ class Preloader {
 	/**
 	 * Add related pages to preload queue when the cache got cleared
 	 *
-	 * @param int   $post_id Post ID
-	 * @param array $urls    The URL list of the related pages that cleared during post update
+	 * @param int        $post_id   Post ID.
+	 * @param array      $urls      The URLs waiting to be preloaded.
+	 * @param array|null $post_urls Direct post URLs recorded when the event was scheduled.
 	 *
 	 * @since 2.0
 	 */
-	public function add_purged_urls_to_preload_queue( $post_id, $urls ) {
-		$post_url = get_permalink( $post_id );
-
-		// include post itself all the time
-		if ( ! empty( $post_url ) ) {
-			$this->add_url_to_preload_queue( $post_url );
-		}
-
-		if ( ! $urls ) {
-			return;
+	public function add_purged_urls_to_preload_queue( $post_id, $urls, $post_urls = null ) {
+		if ( $post_id ) {
+			$status = get_post_status( $post_id );
+			if ( 'publish' === $status ) {
+				$this->add_url_to_preload_queue( get_permalink( $post_id ) );
+			} else {
+				if ( ! $status && null === $post_urls ) {
+					// Older events cannot distinguish the deleted post's URLs from related URLs.
+					return;
+				}
+				$urls = array_diff( $urls, $post_urls ?? get_post_cache_urls( $post_id ) );
+			}
 		}
 
 		foreach ( $urls as $url ) {
