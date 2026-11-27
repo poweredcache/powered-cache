@@ -2283,178 +2283,229 @@ const preloadResultCounts = ({ warmed = 0, cached = 0, unconfirmed = 0 }) =>
  * @returns {Element} Preload status panel.
  */
 const PreloadStatus = () => {
-	const [state, setState] = useState({
-		stats: null,
-		loading: true,
-		refresh: 0,
-	});
+	const [stats, setStats] = useState(null);
+	const [history, setHistory] = useState(null);
+	const [detailsOpen, setDetailsOpen] = useState(false);
+	const [refresh, setRefresh] = useState(0);
+	const [rebuilding, setRebuilding] = useState(false);
+	const [notice, setNotice] = useState('');
+	const [error, setError] = useState('');
 
 	useEffect(() => {
 		let active = true;
-		setState((current) => ({ ...current, loading: true, error: false }));
+		let timer;
+		let loading = false;
+		const load = () => {
+			if (loading) {
+				return;
+			}
+			loading = true;
+			clearTimeout(timer);
+			apiFetch({ path: route('/settings/preload-stats?details=0') })
+				.then((result) => {
+					if (!active) {
+						return;
+					}
+					setStats(result);
+					setError('');
+					if (result.full?.running || result.incremental?.pending > 0) {
+						timer = setTimeout(() => {
+							if (!document.hidden) {
+								load();
+							}
+						}, 20000);
+					}
+				})
+				.catch(() => {
+					if (active) {
+						setError(__('Could not load preload status.', 'powered-cache'));
+					}
+				});
+		};
+		const resume = () => {
+			if (!document.hidden) {
+				load();
+			}
+		};
+		load();
+		document.addEventListener('visibilitychange', resume);
+		return () => {
+			active = false;
+			clearTimeout(timer);
+			document.removeEventListener('visibilitychange', resume);
+		};
+	}, [refresh]);
+
+	useEffect(() => {
+		if (!detailsOpen) {
+			return undefined;
+		}
+		let active = true;
 		apiFetch({ path: route('/settings/preload-stats') })
-			.then((stats) => {
+			.then((result) => {
 				if (active) {
-					setState((current) => ({
-						...current,
-						stats,
-						loading: false,
-					}));
+					setHistory(result.incremental);
 				}
 			})
 			.catch(() => {
 				if (active) {
-					setState((current) => ({
-						...current,
-						loading: false,
-						error: true,
-					}));
+					setHistory(null);
 				}
 			});
 		return () => {
 			active = false;
 		};
-	}, [state.refresh]);
+	}, [detailsOpen, refresh]);
 
-	const { stats, loading, error } = state;
+	const rebuild = () => {
+		setRebuilding(true);
+		setNotice('');
+		apiFetch({ path: route('/settings/preload-rebuild'), method: 'POST' })
+			.then(() => {
+				setNotice(__('Preload list rebuild scheduled.', 'powered-cache'));
+				setRefresh((value) => value + 1);
+			})
+			.catch((failure) => {
+				setNotice(
+					failure.message ||
+						__('Could not schedule the preload rebuild.', 'powered-cache'),
+				);
+			})
+			.finally(() => setRebuilding(false));
+	};
+
 	const full = stats?.full;
+	const run = full?.current_run;
 	const lastRun = full?.last_run;
-	const currentRun = full?.current_run;
-	const incremental = stats?.incremental;
+	const pending = stats?.incremental?.pending;
+	const waitMessages = {
+		load: __('Paused due to server load', 'powered-cache'),
+		request: __('Waiting to retry a request', 'powered-cache'),
+		scheduler: __('Waiting for other scheduled work', 'powered-cache'),
+		worker: __('Waiting for the preload worker', 'powered-cache'),
+	};
+	let status = __('No preload activity yet', 'powered-cache');
+	if (!stats) {
+		status = __('Loading preload status…', 'powered-cache');
+	} else if (full?.running) {
+		status =
+			waitMessages[run?.waiting] ||
+			(run?.discovering
+				? __('Finding URLs…', 'powered-cache')
+				: __('Preloading…', 'powered-cache'));
+	} else if (pending > 0) {
+		status = __('Preload queued', 'powered-cache');
+	} else if (lastRun?.finished_label) {
+		status = __('Preload completed', 'powered-cache');
+	} else if (pending === 0) {
+		status = __('Preload queue is idle', 'powered-cache');
+	}
+	const checked = run?.processed ?? (full?.running ? null : lastRun?.processed);
+	const count = full?.running ? run?.pending || run?.batch_pending : pending;
+	const retryLabel = full?.running ? run?.next_check_label : stats?.incremental?.next_check_label;
 
 	return (
 		<div className="pc-settings-feedback">
-			<Notice status="info" isDismissible={false}>
-				<p>
-					<strong>{__('Preload status', 'powered-cache')}</strong>
-				</p>
-				{full?.running && (
-					<div aria-live="polite">
-						<p>
-							<strong>{__('Full preload is in progress.', 'powered-cache')}</strong>
-							{currentRun?.discovering && (
-								<> {__('Discovering URLs…', 'powered-cache')}</>
-							)}
-						</p>
-						{typeof currentRun?.processed === 'number' && (
-							<p>
-								{sprintf(
-									/* translators: %s: number of URLs processed by the active run. */
-									_n(
-										'%s URL processed',
-										'%s URLs processed',
-										currentRun.processed,
-										'powered-cache',
-									),
-									currentRun.processed.toLocaleString(),
-								)}
+			<div
+				className="components-notice is-info"
+				role="region"
+				aria-label={__('Preload status', 'powered-cache')}
+			>
+				<div className="components-notice__content">
+					<p aria-live="polite">
+						<strong>{status}</strong>
+						{retryLabel && (
+							<>
 								{' · '}
 								{sprintf(
-									/* translators: %s: number of discovered URLs awaiting processing. */
+									/* translators: %s: site-local time of the next eligible queue check. */
+									__('Next check after %s', 'powered-cache'),
+									retryLabel,
+								)}
+							</>
+						)}
+						{typeof checked === 'number' && checked > 0 && (
+							<>
+								{' · '}
+								{sprintf(
+									/* translators: %s: number of URLs checked. */
 									_n(
-										'%s discovered URL pending',
-										'%s discovered URLs pending',
-										currentRun.pending,
+										'%s URL checked',
+										'%s URLs checked',
+										checked,
 										'powered-cache',
 									),
-									currentRun.pending.toLocaleString(),
+									checked.toLocaleString(),
 								)}
-							</p>
+							</>
 						)}
-						{typeof currentRun?.batch_pending === 'number' && (
-							<p>
+						{count > 0 && (
+							<>
+								{' · '}
 								{sprintf(
-									/* translators: %s: number of URLs remaining in the current batch. */
-									_n(
-										'%s URL pending in this batch',
-										'%s URLs pending in this batch',
-										currentRun.batch_pending,
-										'powered-cache',
-									),
-									currentRun.batch_pending.toLocaleString(),
+									/* translators: %s: number of discovered URLs waiting for preload. */
+									_n('%s URL queued', '%s URLs queued', count, 'powered-cache'),
+									count.toLocaleString(),
 								)}
-							</p>
-						)}
-						{currentRun?.results && (
-							<p>
-								{sprintf(
-									/* translators: %s: result counts for the active full run. */
-									__('Cache variants checked this run. %s', 'powered-cache'),
-									preloadResultCounts(currentRun.results),
-								)}
-							</p>
-						)}
-					</div>
-				)}
-				{!full?.running && lastRun?.finished_label && (
-					<p>
-						{sprintf(
-							/* translators: 1: local date and time, 2: result counts. */
-							__(
-								'Last full run on %1$s (desktop and mobile checks). %2$s',
-								'powered-cache',
-							),
-							lastRun.finished_label,
-							preloadResultCounts(lastRun),
+							</>
 						)}
 					</p>
-				)}
-				{typeof incremental?.pending === 'number' && (
-					<p>
-						{sprintf(
-							/* translators: %s: pending URL count. */
-							_n(
-								'%s URL pending in the incremental queue',
-								'%s URLs pending in the incremental queue',
-								incremental.pending,
-								'powered-cache',
-							),
-							incremental.pending.toLocaleString(),
-						)}
-						{' · '}
-						{sprintf(
-							/* translators: 1: retention days, 2: result counts, 3: skipped count. */
-							__(
-								'Incremental URLs in the last %1$s days. %2$s Skipped: %3$s.',
-								'powered-cache',
-							),
-							incremental.history_days.toLocaleString(),
-							preloadResultCounts(incremental),
-							incremental.skipped.toLocaleString(),
-						)}
-					</p>
-				)}
-				{incremental?.last_warmed_label && (
-					<p>
-						{sprintf(
-							/* translators: %s: local date and time. */
-							__('Last verified incremental warm on %s.', 'powered-cache'),
-							incremental.last_warmed_label,
-						)}
-					</p>
-				)}
-				{stats &&
-					!full?.running &&
-					!lastRun?.finished_label &&
-					typeof incremental?.pending !== 'number' && (
-						<p>{__('No preload activity recorded yet.', 'powered-cache')}</p>
+					{stats && (
+						<details onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
+							<summary>{__('Details', 'powered-cache')}</summary>
+							{run?.results && <p>{preloadResultCounts(run.results)}</p>}
+							{lastRun?.finished_label && (
+								<p>
+									{sprintf(
+										/* translators: 1: date and time, 2: summary of results. */
+										__('Last full preload on %1$s. %2$s', 'powered-cache'),
+										lastRun.finished_label,
+										preloadResultCounts(lastRun),
+									)}
+								</p>
+							)}
+							{typeof history?.history_days === 'number' && (
+								<p>
+									{sprintf(
+										/* translators: 1: days covered, 2: summary of results. */
+										__(
+											'Recent URL results over %1$s days. %2$s',
+											'powered-cache',
+										),
+										history.history_days.toLocaleString(),
+										preloadResultCounts(history),
+									)}
+								</p>
+							)}
+							{history?.last_warmed_label && (
+								<p>
+									{sprintf(
+										/* translators: %s: date and time of the last verified cache warm. */
+										__('Last verified warm on %s.', 'powered-cache'),
+										history.last_warmed_label,
+									)}
+								</p>
+							)}
+						</details>
 					)}
-				{error && <p>{__('Could not load preload status.', 'powered-cache')}</p>}
-				<Button
-					variant="secondary"
-					disabled={loading}
-					onClick={() =>
-						setState((current) => ({
-							...current,
-							refresh: current.refresh + 1,
-						}))
-					}
-				>
-					{loading
-						? __('Loading status…', 'powered-cache')
-						: __('Refresh status', 'powered-cache')}
-				</Button>
-			</Notice>
+					{(notice || error) && <p role="status">{notice || error}</p>}
+					<p>
+						<Button
+							variant="secondary"
+							onClick={() => setRefresh((value) => value + 1)}
+						>
+							{__('Refresh status', 'powered-cache')}
+						</Button>{' '}
+						{stats?.can_rebuild && (
+							<Button variant="tertiary" disabled={rebuilding} onClick={rebuild}>
+								{rebuilding
+									? __('Scheduling…', 'powered-cache')
+									: __('Rebuild preload list', 'powered-cache')}
+							</Button>
+						)}
+					</p>
+				</div>
+			</div>
 		</div>
 	);
 };

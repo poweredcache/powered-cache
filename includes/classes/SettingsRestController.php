@@ -93,6 +93,15 @@ class SettingsRestController {
 				'permission_callback' => array( $this, 'can_read_manifest' ),
 			)
 		);
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/settings/preload-rebuild',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'rebuild_preload_list' ),
+				'permission_callback' => array( $this, 'can_read_manifest' ),
+			)
+		);
 	}
 
 	/**
@@ -107,11 +116,13 @@ class SettingsRestController {
 	/**
 	 * Return full-run and site-local incremental preload status together.
 	 *
+	 * @param \WP_REST_Request|null $request REST request.
 	 * @return array
 	 */
-	public function get_preload_stats() {
+	public function get_preload_stats( $request = null ) {
 		$full        = FullPreload::get_status();
-		$incremental = IncrementalPreloadQueue::get_stats();
+		$details     = null === $request || '0' !== $request->get_param( 'details' );
+		$incremental = $details ? IncrementalPreloadQueue::get_stats() : IncrementalPreloadQueue::get_activity();
 		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 		if ( ! empty( $full['last_run']['finished_at'] ) ) {
 			$full['last_run']['finished_label'] = wp_date( $date_format, $full['last_run']['finished_at'] );
@@ -119,11 +130,34 @@ class SettingsRestController {
 		if ( ! empty( $incremental['last_warmed_at'] ) ) {
 			$incremental['last_warmed_label'] = wp_date( $date_format, $incremental['last_warmed_at'] );
 		}
+		$time_format = get_option( 'time_format' );
+		if ( ! empty( $full['current_run']['waiting'] ) && ! empty( $full['current_run']['next_check'] ) ) {
+			$full['current_run']['next_check_label'] = wp_date( $time_format, $full['current_run']['next_check'] );
+		}
+		if ( ! empty( $incremental['next_check'] ) ) {
+			$incremental['next_check_label'] = wp_date( $time_format, $incremental['next_check'] );
+		}
 
 		return [
 			'full'        => $full,
 			'incremental' => $incremental,
+			'can_rebuild' => ! empty( \PoweredCache\Utils\get_settings()['enable_page_cache'] ),
 		];
+	}
+
+	/**
+	 * Rebuild the preload list without purging page cache.
+	 *
+	 * @return array|\WP_Error Whether discovery was scheduled.
+	 */
+	public function rebuild_preload_list() {
+		if ( empty( \PoweredCache\Utils\get_settings()['enable_page_cache'] ) ) {
+			return new \WP_Error( 'powered_cache_page_cache_disabled', __( 'Enable page cache before rebuilding the preload list.', 'powered-cache' ), [ 'status' => 409 ] );
+		}
+		if ( ! FullPreload::start( '', false, true ) ) {
+			return new \WP_Error( 'powered_cache_preload_rebuild_failed', __( 'Could not schedule the preload rebuild.', 'powered-cache' ), [ 'status' => 503 ] );
+		}
+		return [ 'scheduled' => true ];
 	}
 
 	/**
