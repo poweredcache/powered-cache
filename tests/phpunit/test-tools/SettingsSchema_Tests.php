@@ -106,6 +106,9 @@ class SettingsSchema_Tests extends TestCase {
 		$this->assertTrue( $fields['enable_sitemap_preload']['premium'] );
 		$this->assertTrue( $fields['preload_sitemap']['premium'] );
 		$this->assertTrue( $fields['prefetch_links']['premium'] );
+		$this->assertTrue( $fields['prefetch_links_mode']['premium'] );
+		$this->assertSame( array( 'prefetch_links' ), $fields['prefetch_links_mode']['dependencies'] );
+		$this->assertSame( array( 'prefetch', 'prerender' ), $fields['prefetch_links_mode']['enum'] );
 		$this->assertTrue( $fields['self_host_google_fonts']['premium'] );
 		$this->assertTrue( $fields['enable_scheduled_db_cleanup']['premium'] );
 		$this->assertTrue( $fields['scheduled_db_cleanup_frequency']['premium'] );

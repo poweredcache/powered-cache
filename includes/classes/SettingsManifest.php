@@ -762,11 +762,20 @@ class SettingsManifest {
 				'upgrade_description' => 'Premium can prioritize critical LCP images and resources automatically.',
 			),
 			'prefetch_links'                 => array(
-				'label'               => 'Link Prefetching',
-				'control_label'       => 'Prefetch in-viewport links',
-				'description'         => 'Speed up likely next page views during browser idle time.',
+				'label'               => 'Instant Navigation',
+				'control_label'       => 'Load pages before visitors click',
+				'description'         => 'Start loading a link when a visitor hovers or touches it, so the next page opens almost instantly. On WordPress 6.8 and later this uses the Speculation Rules API and skips logged-in users, links with query strings, pages excluded from caching, and cart, checkout, and account pages.',
 				'group'               => 'Critical resources',
-				'upgrade_description' => 'Premium can prefetch likely next pages so repeat navigation feels instant.',
+				'upgrade_description' => 'Premium can load likely next pages before visitors click so navigation feels instant.',
+			),
+			'prefetch_links_mode'            => array(
+				'label'       => 'Instant Navigation Mode',
+				'description' => 'Prefetch downloads the next page. Prerender also renders it in the background, which is faster but runs its scripts, such as analytics, before the visitor arrives. Prerender needs WordPress 6.8 or later.',
+				'group'       => 'Critical resources',
+				'options'     => array(
+					'prefetch'  => 'Prefetch',
+					'prerender' => 'Prerender',
+				),
 			),
 			'enable_scheduled_db_cleanup'    => array(
 				'label'               => 'Scheduled Cleanups',

@@ -478,6 +478,9 @@ function sanitize_options( $options ) {
 	$sanitized_options['preload_fonts']                  = sanitize_textarea_field( $options['preload_fonts'] );
 	$sanitized_options['enable_lcp_optimization']        = ! empty( $options['enable_lcp_optimization'] );
 	$sanitized_options['prefetch_links']                 = ! empty( $options['prefetch_links'] );
+	if ( isset( $options['prefetch_links_mode'] ) && is_string( $options['prefetch_links_mode'] ) ) {
+		$sanitized_options['prefetch_links_mode'] = sanitize_key( $options['prefetch_links_mode'] );
+	}
 	$sanitized_options['db_cleanup_post_revisions']      = ! empty( $options['db_cleanup_post_revisions'] );
 	$sanitized_options['db_cleanup_auto_drafts']         = ! empty( $options['db_cleanup_auto_drafts'] );
 	$sanitized_options['db_cleanup_trashed_posts']       = ! empty( $options['db_cleanup_trashed_posts'] );

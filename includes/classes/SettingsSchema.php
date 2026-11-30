@@ -128,6 +128,7 @@ class SettingsSchema {
 			'preconnect_resource'              => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_TEXTAREA ),
 			'preload_fonts'                    => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_TEXTAREA ),
 			'prefetch_links'                   => self::field( self::TYPE_BOOLEAN, false, 'preload', self::SANITIZE_BOOLEAN, true ),
+			'prefetch_links_mode'              => self::field( self::TYPE_ENUM, 'prefetch', 'preload', self::SANITIZE_ENUM, true, array( 'prefetch_links' ), array( 'prefetch', 'prerender' ) ),
 			'enable_lcp_optimization'          => self::field( self::TYPE_BOOLEAN, false, 'preload', self::SANITIZE_BOOLEAN, true ),
 			'db_cleanup_post_revisions'        => self::field( self::TYPE_BOOLEAN, false, 'database', self::SANITIZE_BOOLEAN ),
 			'db_cleanup_auto_drafts'           => self::field( self::TYPE_BOOLEAN, false, 'database', self::SANITIZE_BOOLEAN ),
