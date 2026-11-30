@@ -202,6 +202,121 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 		}
 	}
 	/**
+	 * Full runs skip URLs that recently redirected, went missing or could not be cached.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider backoff_runs
+	 *
+	 * @param bool $retry_all Whether the run was a user rebuild.
+	 */
+	public function test_full_run_skips_urls_in_result_backoff( $retry_all ) {
+		$missing  = 'https://example.test/removed/';
+		$fresh    = 'https://example.test/new/';
+		$settings = [
+			'enable_cache_preload' => true,
+			'enable_page_cache'    => true,
+		];
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '1' ] );
+		\WP_Mock::userFunction( 'get_current_network_id', [ 'return' => 2 ] );
+		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 3 ] );
+		\WP_Mock::userFunction( 'get_transient', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'wp_next_scheduled', [ 'return' => true ] );
+
+		$wpdb = \Mockery::mock();
+		$wpdb->base_prefix = 'wp_';
+		$wpdb->prefix = 'wp_3_';
+		$wpdb->dbname = 'test';
+		$wpdb->last_error = '';
+		$wpdb->shouldReceive( 'prepare' )->andReturnUsing(
+			static function ( $sql, ...$args ) {
+				return [ $sql, $args ];
+			}
+		);
+		$wpdb->shouldReceive( 'get_var' )->andReturn( '1', '0', null, '1' );
+		$row = static function ( $url, $result, $checked ) {
+			return (object) [
+				'url'             => $url,
+				'url_hash'        => hash( 'sha256', $url ),
+				'token'           => 'run-1',
+				'retry_at'        => 0,
+				'variant_state'   => 0,
+				'due'             => '0',
+				'last_result'     => $result,
+				'last_checked_at' => (string) $checked,
+			];
+		};
+		$wpdb->shouldReceive( 'get_results' )->twice()->andReturn(
+			[],
+			[ $row( $missing, 'not_found', time() - DAY_IN_SECONDS ), $row( $fresh, '', 0 ) ]
+		);
+		$saved = [];
+		$wpdb->shouldReceive( 'query' )->andReturnUsing(
+			static function ( $query ) use ( &$saved ) {
+				$saved[] = $query;
+				return 1;
+			}
+		);
+
+		$requested = [];
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'should_preload_url' )->andReturn( true );
+		$worker = \Mockery::mock( CachePreloader::class );
+		$worker->shouldReceive( 'should_continue' )->andReturn( true );
+		$worker->shouldReceive( 'process_queue_url' )->andReturnUsing(
+			static function ( $url ) use ( &$requested ) {
+				$requested[] = $url;
+				return [ 'result' => 'warmed' ];
+			}
+		);
+		$patches = [
+			\Patchwork\redefine(
+				Preloader::class . '::factory',
+				static function () use ( $preloader ) {
+					return $preloader;
+				}
+			),
+			\Patchwork\redefine(
+				CachePreloader::class . '::factory',
+				static function () use ( $worker ) {
+					return $worker;
+				}
+			),
+		];
+
+		$previous_db = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb'] = $wpdb;
+		try {
+			$this->assertSame( 0, IncrementalPreloadQueue::run_discovered( 'run-1', $settings, $retry_all )['due'] );
+			$this->assertSame( $retry_all ? [ $missing, $fresh ] : [ $fresh ], $requested );
+			$this->assertCount( 2, $saved );
+			if ( ! $retry_all ) {
+				// The skipped row only records its previous result for this run.
+				$this->assertStringStartsWith( 'UPDATE %i SET run_result = %s WHERE', $saved[0][0] );
+				$this->assertSame( 'not_found', $saved[0][1][1] );
+			}
+			$this->assertConditionsMet();
+		} finally {
+			$GLOBALS['wpdb'] = $previous_db;
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
+		}
+	}
+
+	/**
+	 * Scheduled or automatic runs, and a user rebuild.
+	 *
+	 * @return array
+	 */
+	public function backoff_runs() {
+		return [
+			'automatic run' => [ false ],
+			'user rebuild'  => [ true ],
+		];
+	}
+
+	/**
 	 * A long interval resumes at the mobile variant even when the desktop file was absent.
 	 *
 	 * @runInSeparateProcess

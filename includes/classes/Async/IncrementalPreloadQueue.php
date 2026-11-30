@@ -33,6 +33,9 @@ class IncrementalPreloadQueue {
 	private const MAX_CHECKS = 50;
 	private const MAX_REQUESTS = 4;
 	private const TIME_BUDGET = 10;
+	// Full runs skip URLs with these results until the backoff ends or their content changes.
+	private const BACKOFF_RESULTS = [ 'not_cacheable', 'redirect', 'not_found' ];
+	private const BACKOFF = 7 * DAY_IN_SECONDS;
 
 	/**
 	 * Sites already woken during this request.
@@ -182,13 +185,14 @@ class IncrementalPreloadQueue {
 	 *
 	 * @param string $run_id Full preload run.
 	 * @param array  $settings Cache settings.
+	 * @param bool   $retry_all Whether to request URLs that are in result backoff.
 	 * @return array Worker status and next eligible time.
 	 */
-	public static function run_discovered( $run_id, array $settings ) {
+	public static function run_discovered( $run_id, array $settings, $retry_all = false ) {
 		return self::with_worker_lock(
-			static function () use ( $run_id, $settings ) {
+			static function () use ( $run_id, $settings, $retry_all ) {
 				self::schedule_cleanup( DAY_IN_SECONDS );
-				return self::process_batch( $settings, $run_id );
+				return self::process_batch( $settings, $run_id, $retry_all );
 			}
 		) ?? [
 			'due' => time() + 1,
@@ -201,10 +205,11 @@ class IncrementalPreloadQueue {
 	 *
 	 * @param array  $settings Cache settings.
 	 * @param string $run_id Full preload run while draining discoveries.
+	 * @param bool   $retry_all Whether to request discovered URLs that are in result backoff.
 	 * @return array Worker status and next eligible time.
 	 * @throws \RuntimeException When the queue cannot be read or updated.
 	 */
-	private static function process_batch( array $settings, $run_id = '' ) {
+	private static function process_batch( array $settings, $run_id = '', $retry_all = false ) {
 		global $wpdb;
 		$table      = self::table();
 		$network_id = get_current_network_id();
@@ -221,7 +226,7 @@ class IncrementalPreloadQueue {
 		}
 		if ( $run_id && count( $rows ) < self::MAX_CHECKS ) {
 			$max_due    = empty( $settings['enable_cache_preload'] ) ? $now : 0;
-			$discovered = $wpdb->get_results( $wpdb->prepare( "SELECT url, url_hash, token, retry_at, variant_state FROM %i WHERE network_id = %d AND site_id = %d AND run_id = %s AND run_result = '' AND due <= %d AND retry_at <= %d ORDER BY url_hash LIMIT %d", $table, $network_id, $site_id, $run_id, $max_due, $now, self::MAX_CHECKS - count( $rows ) ) );
+			$discovered = $wpdb->get_results( $wpdb->prepare( "SELECT url, url_hash, token, retry_at, variant_state, due, last_result, last_checked_at FROM %i WHERE network_id = %d AND site_id = %d AND run_id = %s AND run_result = '' AND due <= %d AND retry_at <= %d ORDER BY url_hash LIMIT %d", $table, $network_id, $site_id, $run_id, $max_due, $now, self::MAX_CHECKS - count( $rows ) ) );
 			if ( $wpdb->last_error ) {
 				throw new \RuntimeException( 'Powered Cache could not read discovered preload URLs.' );
 			}
@@ -254,13 +259,22 @@ class IncrementalPreloadQueue {
 					$waiting    = $worker->paused_for_load() ? 'load' : 'worker';
 					break;
 				}
+				$identity = [ $network_id, $site_id, $row->url_hash, $row->token ];
+				if ( ! $retry_all && isset( $row->due ) && 0 === (int) $row->due && in_array( $row->last_result, self::BACKOFF_RESULTS, true ) && (int) $row->last_checked_at > $now - self::BACKOFF ) {
+					// Keep the original check time so the backoff still ends on schedule.
+					$saved = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET run_result = %s WHERE network_id = %d AND site_id = %d AND url_hash = %s AND token = %s', $table, $row->last_result, ...$identity ) );
+					if ( false === $saved ) {
+						throw new \RuntimeException( 'Powered Cache could not acknowledge a preload URL.' );
+					}
+					continue;
+				}
+
 				$outcome       = [ 'result' => 'skipped' ];
 				$variant_state = (int) $row->variant_state;
 				if ( Preloader::factory()->should_preload_url( $row->url ) ) {
 					$outcome = $worker->process_queue_url( $row->url, $settings, $deadline, $next_request, $request_budget, $variant_state, $row->retry_at > 0 );
 				}
 
-				$identity = [ $network_id, $site_id, $row->url_hash, $row->token ];
 				if ( null === $outcome ) {
 					if ( $variant_state !== (int) $row->variant_state ) {
 						$saved = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET retry_at = 0, variant_state = %d WHERE network_id = %d AND site_id = %d AND url_hash = %s AND token = %s', $table, $variant_state, ...$identity ) );

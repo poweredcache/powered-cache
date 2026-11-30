@@ -63,6 +63,8 @@ class FullPreload {
 						if ( ! $state || $rebuild || ( ! $automatic && ( $state['automatic'] || $state['language'] !== $language ) ) ) {
 							$previous = $state;
 							$state = self::new_state( $language, $automatic );
+							// A rebuild requested by the user also retries URLs in result backoff.
+							$state['retry_all'] = $rebuild;
 							if ( ! update_option( self::STATE_OPTION, $state, false ) ) {
 								self::log_run( $state, 'Could not save the run checkpoint.' );
 								return false;
@@ -405,7 +407,7 @@ class FullPreload {
 	 * @return array Updated checkpoint.
 	 */
 	private static function drain( array $state, array $settings ) {
-		$result              = IncrementalPreloadQueue::run_discovered( $state['id'], $settings );
+		$result              = IncrementalPreloadQueue::run_discovered( $state['id'], $settings, $state['retry_all'] );
 		$state['waiting']    = $result['waiting'];
 		$state['due']        = $result['due'];
 		$state['has_warmed'] = true;
@@ -586,7 +588,7 @@ class FullPreload {
 		}
 		return array_replace(
 			self::new_state( $state['language'], $state['automatic'] ),
-			array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results', 'processed', 'has_warmed' ] ) ),
+			array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results', 'processed', 'has_warmed', 'retry_all' ] ) ),
 			[ 'site' => $state['site'] + 1 ]
 		);
 	}
@@ -622,6 +624,7 @@ class FullPreload {
 			'waiting'    => '',
 			'processed'  => 0,
 			'results'    => self::EMPTY_RESULTS,
+			'retry_all'  => false,
 		];
 	}
 
