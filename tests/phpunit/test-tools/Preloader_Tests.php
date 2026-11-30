@@ -277,6 +277,10 @@ class Preloader_Tests extends TestCase {
 		\WP_Mock::userFunction( 'PoweredCache\Utils\get_settings', [ 'return' => [ 'rejected_uri' => '/private/*' ] ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
 		\WP_Mock::userFunction( 'get_permalink', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'get_rest_url', [ 'return' => 'https://example.test/wp-json/' ] );
+		\WP_Mock::userFunction( 'trailingslashit', [ 'return' => static function ( $value ) {
+			return rtrim( $value, '/' ) . '/';
+		} ] );
 		\WP_Mock::userFunction(
 			'wp_parse_url',
 			[
@@ -289,13 +293,29 @@ class Preloader_Tests extends TestCase {
 		$preloader = new Preloader();
 		$queue     = \Mockery::mock( Async\CachePreloader::class );
 		$queue->shouldReceive( 'push_to_queue' )->with( 'https://example.test/public/' )->once();
+		$queue->shouldReceive( 'push_to_queue' )->with( 'https://example.test/feed-reader/' )->once();
 		$property = new \ReflectionProperty( Preloader::class, 'cache_preloader' );
 		if ( PHP_VERSION_ID < 80100 ) {
 			$property->setAccessible( true );
 		}
 		$property->setValue( $preloader, $queue );
 
-		$preloader->add_purged_urls_to_preload_queue( 123, [ 'https://example.test/private/page/?view=1', 'https://example.test/public/' ] );
+		$preloader->add_purged_urls_to_preload_queue(
+			123,
+			[
+				'https://example.test/private/page/?view=1',
+				'https://example.test/public/',
+				// Purges include feeds and REST routes, whose cache files preloading cannot verify.
+				'https://example.test/feed/',
+				'https://example.test/feed/rss2/',
+				'https://example.test/category/news/feed',
+				'https://example.test/?feed=rss2',
+				'https://example.test/wp-json/wp/v2/posts/4303/',
+				'https://example.test/?rest_route=/wp/v2/posts',
+				'https://example.test/sitemap.xml',
+				'https://example.test/feed-reader/',
+			]
+		);
 		$this->assertConditionsMet();
 	}
 

@@ -51,6 +51,13 @@ class Preloader {
 	private $rejected_uris = [];
 
 	/**
+	 * REST API path prefixes keyed by site, or an empty string for plain permalinks.
+	 *
+	 * @var array
+	 */
+	private $rest_paths = [];
+
+	/**
 	 * Return an instance of the current class
 	 *
 	 * @return Preloader
@@ -1135,6 +1142,10 @@ class Preloader {
 			return false;
 		}
 
+		if ( ! $this->is_page_url( $parts ) ) {
+			return false;
+		}
+
 		$site_id = get_current_blog_id();
 		if ( ! isset( $this->rejected_uris[ $site_id ] ) ) {
 			$this->rejected_uris[ $site_id ] = AdvancedCache::get_rejected_uri();
@@ -1162,6 +1173,40 @@ class Preloader {
 		 * @since  3.4
 		 */
 		return (bool) apply_filters( 'powered_cache_preload_add_url_to_queue', true, $url );
+	}
+
+	/**
+	 * Exclude feeds, REST routes and XML documents, whose cache files preloading cannot verify.
+	 *
+	 * Purges include these URLs, but only HTML pages are worth a preload request.
+	 *
+	 * @param array $parts Parsed URL.
+	 * @return bool
+	 */
+	private function is_page_url( array $parts ) {
+		parse_str( $parts['query'] ?? '', $query );
+		if ( isset( $query['rest_route'] ) || isset( $query['feed'] ) ) {
+			return false;
+		}
+
+		$path = strtolower( rawurldecode( $parts['path'] ?? '/' ) );
+		if ( preg_match( '#\.(?:xml|xsl)$#', $path ) ) {
+			return false;
+		}
+
+		$feed_base = ! empty( $GLOBALS['wp_rewrite']->feed_base ) ? $GLOBALS['wp_rewrite']->feed_base : 'feed';
+		if ( preg_match( '#/' . preg_quote( strtolower( $feed_base ), '#' ) . '(?:/(?:feed|rdf|rss|rss2|atom))?/?$#', $path ) ) {
+			return false;
+		}
+
+		$site_id = get_current_blog_id();
+		if ( ! isset( $this->rest_paths[ $site_id ] ) ) {
+			// Plain permalinks use ?rest_route=, which is handled above.
+			$rest = wp_parse_url( get_rest_url() );
+			$this->rest_paths[ $site_id ] = ! empty( $rest['path'] ) && empty( $rest['query'] ) ? strtolower( trailingslashit( $rest['path'] ) ) : '';
+		}
+
+		return '' === $this->rest_paths[ $site_id ] || 0 !== strpos( trailingslashit( $path ), $this->rest_paths[ $site_id ] );
 	}
 
 	/**
