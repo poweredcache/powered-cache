@@ -147,7 +147,7 @@ class CachePreloader_Tests extends TestCase {
 		$settings = [
 			'cache_mobile'               => true,
 			'cache_mobile_separate_file' => true,
-			'preload_request_interval'   => 0,
+			'preload_speed'              => 'fast',
 		];
 		$cached   = [];
 		\WP_Mock::userFunction( 'absint', [ 'return_arg' => 0 ] );

@@ -183,7 +183,7 @@ class CachePreloader extends ActionSchedulerProcess {
 		$args         = $mobile ? [ 'user-agent' => Preloader::mobile_user_agent() ] : [];
 		$response     = Preloader::preload_request( $url, $args, $timeout );
 		$finished     = microtime( true );
-		$interval     = Preloader::get_request_interval( absint( $settings['preload_request_interval'] ) * 1000000 ) / 1000000;
+		$interval     = Preloader::request_interval( $settings );
 		$next_request = $finished + ( $finished - $started >= 1.5 ? max( 6, $interval ) : $interval );
 		$code         = (int) wp_remote_retrieve_response_code( $response );
 		if ( is_wp_error( $response ) || 408 === $code || 429 === $code || $code >= 500 ) {

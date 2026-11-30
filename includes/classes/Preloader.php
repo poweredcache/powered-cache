@@ -1062,6 +1062,22 @@ class Preloader {
 	}
 
 	/**
+	 * Resolve the pause between preload requests for the configured speed, in seconds.
+	 *
+	 * @param array $settings Cache settings.
+	 * @return float
+	 */
+	public static function request_interval( array $settings ) {
+		$intervals = [
+			'gentle'   => 2000000,
+			'balanced' => 500000,
+			'fast'     => 0,
+		];
+		$speed     = $settings['preload_speed'] ?? 'balanced';
+		return self::get_request_interval( $intervals[ $speed ] ?? $intervals['balanced'] ) / 1000000;
+	}
+
+	/**
 	 * Wait between preload requests.
 	 *
 	 * @param int $delay Delay in microseconds.

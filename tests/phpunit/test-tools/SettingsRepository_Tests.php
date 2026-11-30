@@ -259,6 +259,40 @@ class SettingsRepository_Tests extends TestCase {
 	}
 
 	/**
+	 * Request intervals slowed down from the 4.0 default keep a gentle preload speed.
+	 *
+	 * @dataProvider preload_intervals
+	 *
+	 * @param array       $stored Stored settings.
+	 * @param string|null $speed Expected preload speed, or null to use the default.
+	 */
+	public function test_migrates_preload_request_interval( array $stored, $speed ) {
+		$settings = SettingsRepository::migrate_legacy_settings( $stored );
+
+		$this->assertSame( $speed, $settings['preload_speed'] ?? null );
+	}
+
+	/**
+	 * Stored 4.0 intervals and the resulting speed.
+	 *
+	 * @return array
+	 */
+	public function preload_intervals() {
+		return array(
+			'default interval'     => array( array( 'preload_request_interval' => 2 ), null ),
+			'faster interval'      => array( array( 'preload_request_interval' => 1 ), null ),
+			'slower interval'      => array( array( 'preload_request_interval' => 5 ), 'gentle' ),
+			'speed already chosen' => array(
+				array(
+					'preload_request_interval' => 5,
+					'preload_speed'            => 'fast',
+				),
+				'fast',
+			),
+		);
+	}
+
+	/**
 	 * It migrates deprecated JS execution method values.
 	 */
 	public function test_migrates_js_execution_method() {

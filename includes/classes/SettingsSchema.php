@@ -122,7 +122,7 @@ class SettingsSchema {
 			'preload_public_tax'               => self::field( self::TYPE_BOOLEAN, true, 'preload', self::SANITIZE_BOOLEAN ),
 			'preload_additional_urls'          => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_URL_LINES ),
 			'enable_sitemap_preload'           => self::field( self::TYPE_BOOLEAN, false, 'preload', self::SANITIZE_BOOLEAN, true ),
-			'preload_request_interval'         => self::field( self::TYPE_INTEGER, 2, 'preload', self::SANITIZE_INTEGER ),
+			'preload_speed'                    => self::field( self::TYPE_ENUM, 'balanced', 'preload', self::SANITIZE_ENUM, false, array(), array( 'gentle', 'balanced', 'fast' ) ),
 			'preload_sitemap'                  => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_TEXTAREA, true, array( 'enable_sitemap_preload' ) ),
 			'prefetch_dns'                     => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_TEXTAREA ),
 			'preconnect_resource'              => self::field( self::TYPE_STRING, '', 'preload', self::SANITIZE_TEXTAREA ),
@@ -230,7 +230,7 @@ class SettingsSchema {
 			'preload_homepage'             => true,
 			'preload_public_posts'         => true,
 			'preload_public_tax'           => true,
-			'preload_request_interval'     => 2,
+			'preload_speed'                => 'balanced',
 			'cache_footprint'              => true,
 			'async_cache_cleaning'         => false,
 		);

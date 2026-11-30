@@ -327,7 +327,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 		$settings = [
 			'cache_mobile'               => true,
 			'cache_mobile_separate_file' => true,
-			'preload_request_interval'   => 20,
+			'preload_speed'              => 'gentle',
 		];
 		$clock    = 1800000000.0;
 		$requests = [];
@@ -338,7 +338,8 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 		\WP_Mock::userFunction( 'is_wp_error', [ 'return' => false ] );
 		\WP_Mock::userFunction( 'wp_remote_retrieve_response_code', [ 'return' => 200 ] );
 		\WP_Mock::userFunction( 'PoweredCache\Utils\is_url_cached', [ 'return' => false ] );
-		\WP_Mock::onFilter( 'powered_cache_preload_request_interval' )->with( 20000000 )->reply( 20000000 );
+		// A filtered 20-second interval is longer than the worker waits inline.
+		\WP_Mock::onFilter( 'powered_cache_preload_request_interval' )->with( 2000000 )->reply( 20000000 );
 		$patches = [
 			\Patchwork\redefine( Preloader::class . '::mobile_user_agent', static function () {
 				return 'Mobile';

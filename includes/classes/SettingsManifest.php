@@ -719,11 +719,15 @@ class SettingsManifest {
 				'docs_path'           => 'sitemap-preloading/',
 				'upgrade_description' => 'Premium can discover and warm URLs from XML sitemaps automatically.',
 			),
-			'preload_request_interval'       => array(
-				'label'       => 'Preload Request Interval',
-				'description' => 'Set the delay between preload requests to reduce server pressure.',
+			'preload_speed'                  => array(
+				'label'       => 'Preload Speed',
+				'description' => 'Preload sends one request at a time and slows down automatically when pages respond slowly or server load is high. Gentle waits 2 seconds between requests, Balanced 0.5 seconds, and Fast does not wait.',
 				'group'       => 'Preload',
-				'min'         => 1,
+				'options'     => array(
+					'gentle'   => 'Gentle',
+					'balanced' => 'Balanced',
+					'fast'     => 'Fast',
+				),
 			),
 			'preload_sitemap'                => array(
 				'label'       => 'Sitemap URLs',

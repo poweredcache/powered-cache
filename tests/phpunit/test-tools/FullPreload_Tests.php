@@ -321,7 +321,7 @@ class FullPreload_Tests extends TestCase {
 			'preload_public_posts'     => true,
 			'preload_public_tax'       => true,
 			'enable_sitemap_preload'   => false,
-			'preload_request_interval' => 2,
+			'preload_speed'            => 'balanced',
 		];
 	}
 
