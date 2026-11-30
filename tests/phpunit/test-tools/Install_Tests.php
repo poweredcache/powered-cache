@@ -142,7 +142,7 @@ class Install_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'get_site_option',
 			[
-				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'args'   => [ 'powered_cache_preload_queue_version' ],
 				'return' => 5,
 			]
 		);
@@ -220,7 +220,7 @@ class Install_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'get_site_option',
 			[
-				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'args'   => [ 'powered_cache_preload_queue_version' ],
 				'return' => false,
 			]
 		);
@@ -232,7 +232,7 @@ class Install_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'update_site_option',
 			[
-				'args'   => [ 'powered_cache_incremental_preload_installed', 5 ],
+				'args'   => [ 'powered_cache_preload_queue_version', 1 ],
 				'times'  => 1,
 				'return' => static function () use ( &$schema_installed ) {
 					$schema_installed = true;
@@ -252,30 +252,30 @@ class Install_Tests extends TestCase {
 			]
 		);
 
+		if ( ! defined( 'ABSPATH' ) ) {
+			define( 'ABSPATH', '/tmp/' );
+		}
+		\WP_Mock::userFunction(
+			'dbDelta',
+			[
+				'times'  => 1,
+				'return' => function ( $sql ) {
+					$this->assertStringContainsString( 'CREATE TABLE wp_powered_cache_preload_queue (', $sql );
+					$this->assertStringContainsString( 'PRIMARY KEY  (network_id,site_id,url_hash)', $sql );
+					$this->assertStringContainsString( 'KEY full_run (network_id,site_id,run_id,run_result,url_hash)', $sql );
+					return [];
+				},
+			]
+		);
 		$wpdb = \Mockery::mock();
 		$wpdb->base_prefix = 'wp_';
 		$wpdb->shouldReceive( 'get_charset_collate' )->once()->andReturn( 'DEFAULT CHARACTER SET utf8mb4' );
-		$wpdb->shouldReceive( 'esc_like' )->once()->with( 'last_warmed_at' )->andReturn( 'last\_warmed\_at' );
 		$wpdb->shouldReceive( 'prepare' )->andReturnUsing(
 			static function ( $sql, ...$args ) {
 				return [ $sql, $args ];
 			}
 		);
-		$wpdb->shouldReceive( 'query' )->once()->andReturnUsing(
-			function ( $query ) {
-				[ $sql, $args ] = $query;
-				$this->assertStringContainsString( 'CREATE TABLE IF NOT EXISTS %i', $sql );
-				$this->assertStringContainsString( 'last_result varchar(16)', $sql );
-				$this->assertStringContainsString( 'last_checked_at bigint unsigned', $sql );
-				$this->assertStringContainsString( 'last_warmed_at bigint unsigned', $sql );
-				$this->assertStringContainsString( 'KEY history (network_id, site_id, due, last_checked_at)', $sql );
-				$this->assertSame( [ 'wp_powered_cache_preload_queue' ], $args );
-				return 0;
-			}
-		);
-		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'last\_warmed\_at' ] ] )->andReturn( 'last_warmed_at' );
-		$wpdb->shouldReceive( 'esc_like' )->once()->with( 'run_id' )->andReturn( 'run\_id' );
-		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'run\_id' ] ] )->andReturn( 'run_id' );
+		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'variant_state' ] ] )->andReturn( 'variant_state' );
 
 		$previous_db = $GLOBALS['wpdb'] ?? null;
 		$GLOBALS['wpdb'] = $wpdb;
@@ -319,7 +319,7 @@ class Install_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'get_site_option',
 			[
-				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'args'   => [ 'powered_cache_preload_queue_version' ],
 				'return' => 5,
 			]
 		);
@@ -409,7 +409,7 @@ class Install_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'get_site_option',
 			[
-				'args'   => [ 'powered_cache_incremental_preload_installed' ],
+				'args'   => [ 'powered_cache_preload_queue_version' ],
 				'return' => 5,
 			]
 		);

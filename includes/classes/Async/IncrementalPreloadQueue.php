@@ -23,9 +23,8 @@ class IncrementalPreloadQueue {
 
 	private const RECOVERY_HOOK = 'powered_cache_recover_incremental_preload';
 	private const CLEANUP_HOOK = 'powered_cache_clean_incremental_preload_history';
-	// Preserve the option written by the first version of the queue.
-	private const SCHEMA_VERSION_OPTION = 'powered_cache_incremental_preload_installed';
-	private const SCHEMA_VERSION = 5;
+	private const SCHEMA_VERSION_OPTION = 'powered_cache_preload_queue_version';
+	private const SCHEMA_VERSION = 1;
 	private const NEXT_REQUEST = 'powered_cache_preload_next_request';
 	private const HISTORY_DAYS = 30;
 	private const CLEANUP_BATCH = 500;
@@ -106,14 +105,10 @@ class IncrementalPreloadQueue {
 		self::schedule_recovery();
 		self::with_worker_lock(
 			static function () {
-				$shared = self::maybe_install_schema();
-				if ( (int) get_site_option( self::SCHEMA_VERSION_OPTION ) >= 2 ) {
-					self::schedule_cleanup( DAY_IN_SECONDS );
-				}
-				if ( ! $shared ) {
-					self::process_legacy( (int) get_site_option( self::SCHEMA_VERSION_OPTION ) >= 2 );
+				if ( ! self::maybe_install_schema() ) {
 					return;
 				}
+				self::schedule_cleanup( DAY_IN_SECONDS );
 				$settings = get_cache_settings();
 				if ( empty( $settings['enable_cache_preload'] ) || empty( $settings['enable_page_cache'] ) ) {
 					self::cancel();
@@ -143,73 +138,6 @@ class IncrementalPreloadQueue {
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery
-	}
-
-	/**
-	 * Warm due URLs, acknowledging only the version that was read.
-	 *
-	 * @param bool $track_results Whether the URL history columns are available.
-	 * @throws \RuntimeException When the pending URL store cannot be read or updated.
-	 */
-	private static function process_legacy( $track_results ) {
-		global $wpdb;
-		$settings = get_cache_settings();
-		if ( empty( $settings['enable_cache_preload'] ) || empty( $settings['enable_page_cache'] ) ) {
-			self::cancel();
-			return;
-		}
-
-		$network  = get_current_network_id();
-		$site_id  = get_current_blog_id();
-		$deadline = microtime( true ) + self::TIME_BUDGET;
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT url, url_hash, token FROM %i WHERE network_id = %d AND site_id = %d AND due > 0 AND due <= %d ORDER BY due, url_hash LIMIT %d', self::table(), $network, $site_id, time(), self::BATCH_SIZE ) );
-		if ( $wpdb->last_error ) {
-			throw new \RuntimeException( 'Powered Cache could not read pending preload URLs.' );
-		}
-
-		$retry  = 0;
-		$worker = CachePreloader::factory();
-		foreach ( $rows as $row ) {
-			if ( microtime( true ) >= $deadline ) {
-				break;
-			}
-			if ( ! $worker->should_continue() ) {
-				$retry = time() + ActionSchedulerProcess::RETRY_DELAY;
-				break;
-			}
-			$result = 'skipped';
-			if ( Preloader::factory()->should_preload_url( $row->url ) ) {
-				$result = $worker->process_incremental_url( $row->url, $settings, $track_results );
-			}
-			if ( $track_results ) {
-				$checked = time();
-				$saved = $wpdb->query(
-					$wpdb->prepare(
-						'UPDATE %i SET due = 0, last_result = %s, last_checked_at = %d, last_warmed_at = GREATEST(last_warmed_at, %d) WHERE network_id = %d AND site_id = %d AND url_hash = %s AND token = %s AND due > 0',
-						self::table(),
-						$result,
-						$checked,
-						'warmed' === $result ? $checked : 0,
-						$network,
-						$site_id,
-						$row->url_hash,
-						$row->token
-					)
-				);
-			} else {
-				$saved = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE network_id = %d AND site_id = %d AND url_hash = %s AND token = %s AND due > 0', self::table(), $network, $site_id, $row->url_hash, $row->token ) );
-			}
-			if ( false === $saved ) {
-				throw new \RuntimeException( 'Powered Cache could not acknowledge a preload URL.' );
-			}
-		}
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery
-
-		$next = self::next_due();
-		if ( $next ) {
-			self::schedule( max( $next, $retry ), true );
-		}
 	}
 
 	/**
@@ -466,7 +394,7 @@ class IncrementalPreloadQueue {
 	 * @return array Empty when the history schema is unavailable.
 	 */
 	public static function get_stats() {
-		if ( (int) get_site_option( self::SCHEMA_VERSION_OPTION ) < 2 ) {
+		if ( ! get_site_option( self::SCHEMA_VERSION_OPTION ) ) {
 			return [];
 		}
 		global $wpdb;
@@ -522,7 +450,7 @@ class IncrementalPreloadQueue {
 	 * Remove expired results in bounded batches and leave pending URLs in place.
 	 */
 	public static function cleanup() {
-		if ( (int) get_site_option( self::SCHEMA_VERSION_OPTION ) < 2 ) {
+		if ( ! get_site_option( self::SCHEMA_VERSION_OPTION ) ) {
 			return;
 		}
 		global $wpdb;
@@ -530,11 +458,7 @@ class IncrementalPreloadQueue {
 		$site_id = get_current_blog_id();
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery
 		$cutoff  = time() - self::HISTORY_DAYS * DAY_IN_SECONDS;
-		if ( self::SCHEMA_VERSION <= (int) get_site_option( self::SCHEMA_VERSION_OPTION ) ) {
-			$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE network_id = %d AND site_id = %d AND due = 0 AND last_checked_at < %d AND run_queued_at < %d ORDER BY last_checked_at LIMIT %d', self::table(), $network, $site_id, $cutoff, $cutoff, self::CLEANUP_BATCH ) );
-		} else {
-			$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE network_id = %d AND site_id = %d AND due = 0 AND last_checked_at < %d ORDER BY last_checked_at LIMIT %d', self::table(), $network, $site_id, $cutoff, self::CLEANUP_BATCH ) );
-		}
+		$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE network_id = %d AND site_id = %d AND due = 0 AND last_checked_at < %d AND run_queued_at < %d ORDER BY last_checked_at LIMIT %d', self::table(), $network, $site_id, $cutoff, $cutoff, self::CLEANUP_BATCH ) );
 		if ( self::CLEANUP_BATCH === $deleted ) {
 			self::schedule_cleanup( MINUTE_IN_SECONDS );
 		} elseif ( false === $deleted || $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i WHERE network_id = %d AND site_id = %d AND due = 0 LIMIT 1', self::table(), $network, $site_id ) ) ) {
@@ -601,8 +525,7 @@ class IncrementalPreloadQueue {
 	 * @param bool $network_wide Whether the whole network has disabled preloading.
 	 */
 	public static function cancel( $network_wide = false ) {
-		$version = (int) get_site_option( self::SCHEMA_VERSION_OPTION );
-		if ( ! $version ) {
+		if ( ! get_site_option( self::SCHEMA_VERSION_OPTION ) ) {
 			return;
 		}
 		global $wpdb;
@@ -613,15 +536,8 @@ class IncrementalPreloadQueue {
 			? $wpdb->prepare( 'network_id = %d', $network )
 			: $wpdb->prepare( 'network_id = %d AND site_id = %d', $network, $site_id );
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The scope contains only prepared site IDs.
-		if ( $version >= self::SCHEMA_VERSION ) {
-			$kept    = $wpdb->query( $wpdb->prepare( "UPDATE %i SET due = 0, retry_at = 0, variant_state = 0 WHERE {$scope} AND due > 0 AND (last_checked_at > 0 OR run_id <> '')", $table ) );
-			$deleted = false === $kept ? false : $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE {$scope} AND due > 0 AND last_checked_at = 0 AND run_id = ''", $table ) );
-		} elseif ( $version >= 2 ) {
-			$kept = $wpdb->query( $wpdb->prepare( "UPDATE %i SET due = 0 WHERE {$scope} AND due > 0 AND last_checked_at > 0", $table ) );
-			$deleted = false === $kept ? false : $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE {$scope} AND due > 0 AND last_checked_at = 0", $table ) );
-		} else {
-			$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE {$scope} AND due > 0", $table ) );
-		}
+		$kept    = $wpdb->query( $wpdb->prepare( "UPDATE %i SET due = 0, retry_at = 0, variant_state = 0 WHERE {$scope} AND due > 0 AND (last_checked_at > 0 OR run_id <> '')", $table ) );
+		$deleted = false === $kept ? false : $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE {$scope} AND due > 0 AND last_checked_at = 0 AND run_id = ''", $table ) );
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		if ( false === $deleted ) {
 			log( 'Could not clear pending incremental preload URLs.' );
@@ -661,117 +577,45 @@ class IncrementalPreloadQueue {
 	 * @return bool
 	 */
 	public static function maybe_install_schema() {
-		$version = (int) get_site_option( self::SCHEMA_VERSION_OPTION );
-		if ( $version >= self::SCHEMA_VERSION ) {
+		if ( (int) get_site_option( self::SCHEMA_VERSION_OPTION ) >= self::SCHEMA_VERSION ) {
 			return true;
 		}
 
 		global $wpdb;
 		$table = self::table();
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-		if ( ! $version || ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
-			$collation = $wpdb->get_charset_collate();
-			$created = $wpdb->query(
-				$wpdb->prepare(
-					"CREATE TABLE IF NOT EXISTS %i (
-						network_id bigint unsigned NOT NULL,
-						site_id bigint unsigned NOT NULL,
-						url_hash char(64) CHARACTER SET ascii NOT NULL,
-						url text NOT NULL,
-						token char(36) CHARACTER SET ascii NOT NULL,
-						due bigint unsigned NOT NULL,
-						last_result varchar(16) NOT NULL DEFAULT '',
-						last_checked_at bigint unsigned NOT NULL DEFAULT 0,
-						last_warmed_at bigint unsigned NOT NULL DEFAULT 0,
-						run_id char(36) CHARACTER SET ascii NOT NULL DEFAULT '',
-						run_result varchar(16) CHARACTER SET ascii NOT NULL DEFAULT '',
-						retry_at bigint unsigned NOT NULL DEFAULT 0,
-						run_queued_at bigint unsigned NOT NULL DEFAULT 0,
-						variant_state tinyint unsigned NOT NULL DEFAULT 0,
-						PRIMARY KEY (network_id, site_id, url_hash),
-						KEY due (network_id, site_id, due),
-						KEY history (network_id, site_id, due, last_checked_at),
-						KEY full_run (network_id, site_id, run_id, run_result, url_hash)
-					) ENGINE=InnoDB {$collation}",
-					$table
-				)
-			);
-			if ( false === $created ) {
-				log( 'Could not create the incremental preload table. Using the legacy queue.' );
-				return false;
-			}
+		if ( ! function_exists( 'dbDelta' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		}
+		// dbDelta compares this layout with an existing table, so keep one definition per line.
+		dbDelta(
+			"CREATE TABLE {$table} (
+network_id bigint(20) unsigned NOT NULL,
+site_id bigint(20) unsigned NOT NULL,
+url_hash char(64) CHARACTER SET ascii NOT NULL,
+url text NOT NULL,
+token char(36) CHARACTER SET ascii NOT NULL,
+due bigint(20) unsigned NOT NULL,
+last_result varchar(16) NOT NULL DEFAULT '',
+last_checked_at bigint(20) unsigned NOT NULL DEFAULT 0,
+last_warmed_at bigint(20) unsigned NOT NULL DEFAULT 0,
+run_id char(36) CHARACTER SET ascii NOT NULL DEFAULT '',
+run_result varchar(16) CHARACTER SET ascii NOT NULL DEFAULT '',
+retry_at bigint(20) unsigned NOT NULL DEFAULT 0,
+run_queued_at bigint(20) unsigned NOT NULL DEFAULT 0,
+variant_state tinyint(3) unsigned NOT NULL DEFAULT 0,
+PRIMARY KEY  (network_id,site_id,url_hash),
+KEY due (network_id,site_id,due),
+KEY history (network_id,site_id,due,last_checked_at),
+KEY full_run (network_id,site_id,run_id,run_result,url_hash)
+) ENGINE=InnoDB {$wpdb->get_charset_collate()};"
+		);
 
-		// Add the result fields together so existing pending rows keep their due time and token.
-		$has_history = $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, $wpdb->esc_like( 'last_warmed_at' ) );
-		if ( ! $wpdb->get_var( $has_history ) ) {
-			$previous = $wpdb->suppress_errors();
-			try {
-				$upgraded = $wpdb->query(
-					$wpdb->prepare(
-						"ALTER TABLE %i
-						ADD COLUMN last_result varchar(16) NOT NULL DEFAULT '',
-						ADD COLUMN last_checked_at bigint unsigned NOT NULL DEFAULT 0,
-						ADD COLUMN last_warmed_at bigint unsigned NOT NULL DEFAULT 0,
-						ADD KEY history (network_id, site_id, due, last_checked_at)",
-						$table
-					)
-				);
-			} finally {
-				$wpdb->suppress_errors( $previous );
-			}
-			if ( false === $upgraded && ! $wpdb->get_var( $has_history ) ) {
-				log( 'Could not upgrade the incremental preload table. Using the legacy queue.' );
-				return false;
-			}
+		// The newest column confirms that both creation and upgrades succeeded.
+		$installed = $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'variant_state' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( ! $installed ) {
+			log( 'Could not install the preload URL table.' );
+			return false;
 		}
-		$has_run = $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, $wpdb->esc_like( 'run_id' ) );
-		if ( ! $wpdb->get_var( $has_run ) ) {
-			$previous = $wpdb->suppress_errors();
-			try {
-				$upgraded = $wpdb->query(
-					$wpdb->prepare(
-						"ALTER TABLE %i
-						ADD COLUMN run_id char(36) CHARACTER SET ascii NOT NULL DEFAULT '',
-						ADD COLUMN run_result varchar(16) CHARACTER SET ascii NOT NULL DEFAULT '',
-						ADD COLUMN retry_at bigint unsigned NOT NULL DEFAULT 0,
-						ADD COLUMN run_queued_at bigint unsigned NOT NULL DEFAULT 0,
-						ADD COLUMN variant_state tinyint unsigned NOT NULL DEFAULT 0,
-						ADD KEY full_run (network_id, site_id, run_id, run_result, url_hash)",
-						$table
-					)
-				);
-			} finally {
-				$wpdb->suppress_errors( $previous );
-			}
-			if ( false === $upgraded && ! $wpdb->get_var( $has_run ) ) {
-				log( 'Could not upgrade the preload URL table.' );
-				return false;
-			}
-		} elseif ( $version >= 3 ) {
-			// Bring tables from earlier 4.1 development builds up to date in place.
-			$columns = [
-				'run_queued_at' => 'bigint unsigned',
-				'variant_state' => 'tinyint unsigned',
-			];
-			foreach ( $columns as $column => $type ) {
-				$has_column = $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, $wpdb->esc_like( $column ) );
-				if ( $wpdb->get_var( $has_column ) ) {
-					continue;
-				}
-				$previous = $wpdb->suppress_errors();
-				try {
-					$upgraded = $wpdb->query( $wpdb->prepare( "ALTER TABLE %i ADD COLUMN %i {$type} NOT NULL DEFAULT 0", $table, $column ) );
-				} finally {
-					$wpdb->suppress_errors( $previous );
-				}
-				if ( false === $upgraded && ! $wpdb->get_var( $has_column ) ) {
-					log( 'Could not upgrade the preload URL table.' );
-					return false;
-				}
-			}
-		}
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 
 		return update_site_option( self::SCHEMA_VERSION_OPTION, self::SCHEMA_VERSION ) || self::SCHEMA_VERSION === (int) get_site_option( self::SCHEMA_VERSION_OPTION );
 	}

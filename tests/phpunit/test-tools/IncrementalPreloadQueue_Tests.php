@@ -257,26 +257,25 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 	}
 
 	/**
-	 * A failed table installation leaves the entire batch for the legacy fallback.
+	 * A failed table installation returns the URLs to the caller.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 */
-	public function test_table_creation_failure_retains_the_legacy_work() {
+	public function test_table_creation_failure_returns_the_urls() {
+		if ( ! defined( 'ABSPATH' ) ) {
+			define( 'ABSPATH', '/tmp/' );
+		}
 		\WP_Mock::userFunction( 'get_site_option', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'dbDelta', [ 'times' => 1 ] );
+		\WP_Mock::userFunction( 'update_site_option', [ 'times' => 0 ] );
 		\WP_Mock::userFunction( 'PoweredCache\Utils\log', [ 'times' => 1 ] );
 		$wpdb = \Mockery::mock();
 		$wpdb->base_prefix = 'wp_';
 		$wpdb->shouldReceive( 'get_charset_collate' )->once()->andReturn( 'DEFAULT CHARACTER SET utf8mb4' );
-		$wpdb->shouldReceive( 'prepare' )->once()->andReturnUsing(
-			function ( $sql, $table ) {
-				$this->assertStringContainsString( 'CREATE TABLE IF NOT EXISTS %i', $sql );
-				$this->assertStringContainsString( 'PRIMARY KEY (network_id, site_id, url_hash)', $sql );
-				$this->assertSame( 'wp_powered_cache_preload_queue', $table );
-				return $sql;
-			}
-		);
-		$wpdb->shouldReceive( 'query' )->once()->andReturn( false );
+		$wpdb->shouldReceive( 'prepare' )->once()->with( 'SHOW COLUMNS FROM %i LIKE %s', 'wp_powered_cache_preload_queue', 'variant_state' )->andReturn( 'show columns' );
+		$wpdb->shouldReceive( 'get_var' )->once()->with( 'show columns' )->andReturn( null );
+		$wpdb->shouldReceive( 'query' )->never();
 
 		$previous_db = $GLOBALS['wpdb'] ?? null;
 		$GLOBALS['wpdb'] = $wpdb;
@@ -328,53 +327,52 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 	}
 
 	/**
-	 * Existing queue tables gain result columns while keeping their rows.
+	 * An outdated schema is installed with dbDelta before URLs are stored.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 */
-	public function test_existing_table_is_upgraded_in_place() {
-		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '1' ] );
+	public function test_schema_is_installed_before_the_first_write() {
+		if ( ! defined( 'ABSPATH' ) ) {
+			define( 'ABSPATH', '/tmp/' );
+		}
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => false ] );
 		\WP_Mock::userFunction(
 			'update_site_option',
 			[
-				'args' => [ 'powered_cache_incremental_preload_installed', 5 ],
-				'times' => 1,
+				'args'   => [ 'powered_cache_preload_queue_version', 1 ],
+				'times'  => 1,
 				'return' => true,
+			]
+		);
+		\WP_Mock::userFunction(
+			'dbDelta',
+			[
+				'times'  => 1,
+				'return' => function ( $sql ) {
+					$this->assertStringContainsString( 'CREATE TABLE wp_powered_cache_preload_queue (', $sql );
+					$this->assertStringContainsString( 'variant_state tinyint(3) unsigned NOT NULL DEFAULT 0', $sql );
+					return [];
+				},
 			]
 		);
 		\WP_Mock::userFunction( 'get_current_network_id', [ 'return' => 2 ] );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 3 ] );
 		\WP_Mock::userFunction( 'wp_next_scheduled', [ 'return' => true ] );
 		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'new-token' ] );
+		\WP_Mock::userFunction( 'as_has_scheduled_action', [ 'return' => true ] );
 
 		$wpdb = \Mockery::mock();
 		$wpdb->base_prefix = 'wp_';
-		$wpdb->shouldReceive( 'esc_like' )->with( 'wp_powered_cache_preload_queue' )->once()->andReturn( 'wp\_powered\_cache\_preload\_queue' );
-		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW TABLES LIKE %s', [ 'wp\_powered\_cache\_preload\_queue' ] ] )->andReturn( 'wp_powered_cache_preload_queue' );
-		$wpdb->shouldReceive( 'esc_like' )->with( 'last_warmed_at' )->once()->andReturn( 'last\_warmed\_at' );
+		$wpdb->shouldReceive( 'get_charset_collate' )->once()->andReturn( 'DEFAULT CHARACTER SET utf8mb4' );
 		$wpdb->shouldReceive( 'prepare' )->andReturnUsing(
 			static function ( $sql, ...$args ) {
 				return [ $sql, $args ];
 			}
 		);
-		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'last\_warmed\_at' ] ] )->andReturn( null );
-		$wpdb->shouldReceive( 'esc_like' )->with( 'run_id' )->once()->andReturn( 'run\_id' );
-		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'run\_id' ] ] )->andReturn( null );
-		$wpdb->shouldReceive( 'suppress_errors' )->times( 4 )->andReturn( false );
-		$wpdb->shouldReceive( 'query' )->times( 3 )->andReturnUsing(
+		$wpdb->shouldReceive( 'get_var' )->once()->with( [ 'SHOW COLUMNS FROM %i LIKE %s', [ 'wp_powered_cache_preload_queue', 'variant_state' ] ] )->andReturn( 'variant_state' );
+		$wpdb->shouldReceive( 'query' )->once()->andReturnUsing(
 			function ( $query ) {
-				if ( 0 === strpos( $query[0], 'ALTER TABLE' ) ) {
-					if ( false !== strpos( $query[0], 'ADD COLUMN run_id' ) ) {
-						$this->assertStringContainsString( 'ADD KEY full_run (network_id, site_id, run_id, run_result, url_hash)', $query[0] );
-						$this->assertStringContainsString( 'ADD COLUMN run_queued_at', $query[0] );
-					} else {
-						$this->assertStringContainsString( "ADD COLUMN last_result varchar(16) NOT NULL DEFAULT ''", $query[0] );
-						$this->assertStringContainsString( 'ADD COLUMN last_warmed_at bigint unsigned NOT NULL DEFAULT 0', $query[0] );
-					}
-					$this->assertSame( [ 'wp_powered_cache_preload_queue' ], $query[1] );
-					return 0;
-				}
 				$this->assertStringContainsString( 'INSERT INTO', $query[0] );
 				return 1;
 			}
