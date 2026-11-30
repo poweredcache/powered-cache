@@ -415,6 +415,65 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * WP-CLI runs the steps itself, with sources that apply to that run only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_foreground_run_uses_its_own_sources() {
+		$posts = [];
+		for ( $id = 3; $id > 0; --$id ) {
+			$posts[ $id ] = 'https://example.test/post-' . $id . '/';
+		}
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->never();
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->andReturn( [ $posts, '2026-01-01 00:00:00' ] );
+		$preloader->shouldReceive( 'get_preload_taxonomies' )->never();
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'wp_cache_delete' );
+		\WP_Mock::userFunction(
+			'as_unschedule_all_actions',
+			[
+				'return' => function ( $hook, $args ) {
+					$this->actions = array_values(
+						array_filter(
+							$this->actions,
+							static function ( $action ) use ( $args ) {
+								return $action[1] !== $args;
+							}
+						)
+					);
+				},
+			]
+		);
+		$this->recovery = true;
+		$statuses       = 0;
+
+		$summary = FullPreload::run_now(
+			'',
+			[
+				'preload_homepage'   => false,
+				'preload_public_tax' => false,
+			],
+			static function ( $status ) use ( &$statuses ) {
+				$statuses += $status['running'] ? 1 : 0;
+			}
+		);
+
+		$this->assertSame( [ array_values( $posts ) ], $this->batches );
+		$this->assertSame( 3, $summary['processed'] );
+		$this->assertGreaterThan( 0, $statuses );
+		$this->assertSame( [], $this->actions );
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertConditionsMet();
+	}
+
+	/**
 	 * A rejected enqueue leaves the run to the recovery event, with one pending action afterwards.
 	 *
 	 * @runInSeparateProcess

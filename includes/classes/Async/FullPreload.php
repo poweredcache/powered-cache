@@ -26,6 +26,13 @@ class FullPreload {
 	private const CHUNK_SIZE      = 50;
 	private const RECOVERY_TIME   = 60;
 
+	/**
+	 * ID of the last run created in this request.
+	 *
+	 * @var string
+	 */
+	private static $created = '';
+
 	private const EMPTY_RESULTS = [
 		'warmed' => 0,
 		'cached' => 0,
@@ -38,7 +45,7 @@ class FullPreload {
 		add_action( self::STEP_HOOK, [ self::class, 'run_step' ], 10, 2 );
 		add_action( self::DAILY_HOOK, [ self::class, 'run_daily' ] );
 		add_action( self::RECOVERY_HOOK, [ self::class, 'recover' ] );
-		add_action( self::START_HOOK, [ self::class, 'start' ], 10, 3 );
+		add_action( self::START_HOOK, [ self::class, 'start' ], 10, 4 );
 		add_action( 'powered_cache_settings_saved', [ self::class, 'settings_saved' ], 10, 2 );
 	}
 
@@ -48,13 +55,14 @@ class FullPreload {
 	 * @param string $language WPML language selection.
 	 * @param bool   $automatic Whether a cache event triggered the run.
 	 * @param bool   $rebuild Start fresh discovery even if a run is active.
+	 * @param array  $overrides Settings that apply to this run only. Requires $rebuild.
 	 * @return bool
 	 */
-	public static function start( $language = '', $automatic = false, $rebuild = false ) {
+	public static function start( $language = '', $automatic = false, $rebuild = false, array $overrides = [] ) {
 		return self::on_scheduler_site(
-			static function ( $switched ) use ( $language, $automatic, $rebuild ) {
+			static function ( $switched ) use ( $language, $automatic, $rebuild, $overrides ) {
 				$started = self::locked(
-					static function () use ( $language, $automatic, $rebuild, $switched ) {
+					static function () use ( $language, $automatic, $rebuild, $overrides, $switched ) {
 						if ( ! self::can_run( get_cache_settings(), $automatic ) ) {
 							return false;
 						}
@@ -65,6 +73,8 @@ class FullPreload {
 							$state = self::new_state( $language, $automatic );
 							// A rebuild requested by the user also retries URLs in result backoff.
 							$state['retry_all'] = $rebuild;
+							$state['settings']  = $rebuild ? $overrides : [];
+							self::$created      = $state['id'];
 							if ( ! update_option( self::STATE_OPTION, $state, false ) ) {
 								self::log_run( $state, 'Could not save the run checkpoint.' );
 								return false;
@@ -88,7 +98,7 @@ class FullPreload {
 					}
 				);
 				if ( null === $started ) {
-					$args = $rebuild ? [ $language, $automatic, true ] : [ $language, $automatic ];
+					$args = $rebuild ? [ $language, $automatic, true, $overrides ] : [ $language, $automatic ];
 					return (bool) wp_next_scheduled( self::START_HOOK, $args ) || wp_schedule_single_event( time() + 5, self::START_HOOK, $args );
 				}
 				return $started;
@@ -145,6 +155,58 @@ class FullPreload {
 						return true;
 					}
 				);
+			}
+		);
+	}
+
+	/**
+	 * Run a full preload in this process, for WP-CLI. The background runner continues it if the process stops.
+	 *
+	 * @param string        $language Language selection.
+	 * @param array         $overrides Settings that apply to this run only, such as the URL sources.
+	 * @param callable|null $progress Receives the run status after each step.
+	 * @return array Summary of the finished run, or an empty array if it could not start.
+	 */
+	public static function run_now( $language = '', array $overrides = [], $progress = null ) {
+		return self::on_scheduler_site(
+			static function () use ( $language, $overrides, $progress ) {
+				// Another process can hold the run lock briefly, for example while it saves a step.
+				for ( $attempt = 0, self::$created = ''; '' === self::$created && $attempt < 10; ++$attempt ) {
+					if ( $attempt ) {
+						sleep( 1 );
+					}
+					if ( ! self::start( $language, false, true, $overrides ) ) {
+						return [];
+					}
+				}
+				$id = self::$created;
+				if ( '' === $id ) {
+					return [];
+				}
+				while ( true ) {
+					// The background runner may advance the same run in another process.
+					wp_cache_delete( self::STATE_OPTION, 'options' );
+					$state = get_option( self::STATE_OPTION, [] );
+					if ( ! $state || $state['id'] !== $id ) {
+						break;
+					}
+					$wait = $state['due'] - microtime( true );
+					if ( $wait > 0 ) {
+						usleep( (int) ceil( min( $wait, 60 ) * 1000000 ) );
+					}
+					// Keep only the next step's action, as a fallback if this process stops.
+					self::cancel_step( $state );
+					self::run_step( $state['id'], $state['step'] );
+					if ( ( get_option( self::STATE_OPTION, [] )['step'] ?? null ) === $state['step'] ) {
+						// Another process holds the run lock or the step had to wait.
+						usleep( 500000 );
+					}
+					if ( $progress ) {
+						$progress( self::get_status() );
+					}
+				}
+				wp_cache_delete( self::LAST_RUN_OPTION, 'options' );
+				return (array) get_option( self::LAST_RUN_OPTION, [] );
 			}
 		);
 	}
@@ -305,7 +367,7 @@ class FullPreload {
 				if ( ! $state || $state['id'] !== $id || $state['step'] !== $step ) {
 					return true;
 				}
-				$settings = get_cache_settings();
+				$settings = array_replace( get_cache_settings(), $state['settings'] );
 				if ( ! self::can_run( $settings, $state['automatic'] ) ) {
 					self::clear_run();
 					self::log_run( $state, 'Stopped because current cache settings disable this run.' );
@@ -588,7 +650,7 @@ class FullPreload {
 		}
 		return array_replace(
 			self::new_state( $state['language'], $state['automatic'] ),
-			array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results', 'processed', 'has_warmed', 'retry_all' ] ) ),
+			array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results', 'processed', 'has_warmed', 'retry_all', 'settings' ] ) ),
 			[ 'site' => $state['site'] + 1 ]
 		);
 	}
@@ -625,6 +687,7 @@ class FullPreload {
 			'processed'  => 0,
 			'results'    => self::EMPTY_RESULTS,
 			'retry_all'  => false,
+			'settings'   => [],
 		];
 	}
 
@@ -758,7 +821,7 @@ class FullPreload {
 	 * @param array $state Checkpoint being cancelled.
 	 */
 	private static function cancel_step( array $state ) {
-		if ( function_exists( 'as_unschedule_all_actions' ) && \ActionScheduler::is_initialized() ) {
+		if ( function_exists( 'as_unschedule_all_actions' ) && ( ! class_exists( '\ActionScheduler', false ) || \ActionScheduler::is_initialized() ) ) {
 			as_unschedule_all_actions( self::STEP_HOOK, [ $state['id'], $state['step'] ], ActionSchedulerProcess::ACTION_SCHEDULER_GROUP );
 		}
 	}
