@@ -355,12 +355,6 @@ class Preloader {
 			return;
 		}
 
-		// Let existing work drain before an expiry sweep adds another wave of URLs.
-		if ( FullPreload::is_running() || $this->get_preloader()->is_process_running() || IncrementalPreloadQueue::next_due() ) {
-			\PoweredCache\Utils\log( 'Skipping automatic warming of expired URLs while the preload queue is busy.' );
-			return;
-		}
-
 		/**
 		 * Get dir path without cache file name (eg index.html)
 		 */
