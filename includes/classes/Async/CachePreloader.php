@@ -17,21 +17,9 @@ class CachePreloader extends ActionSchedulerProcess {
 
 	public const ACTION_HOOK = 'powered_cache_preload';
 
-	private const MAX_QUEUED_URLS  = 20;
-	private const MAX_URLS_PER_RUN = 5;
-	private const RUN_TIME_BUDGET = 10;
-	// Action Scheduler allows 8,000 bytes of JSON arguments. Leave room for the retry count.
-	private const MAX_BATCH_URL_BYTES = 7980;
 	private const VARIANT_CACHED = 1;
 	private const VARIANT_WARMED = 2;
 	private const VARIANT_UNCONFIRMED = 3;
-
-	/**
-	 * Plugin settings
-	 *
-	 * @var $settings
-	 */
-	protected $settings;
 
 	/**
 	 * Whether the most recent continuation check paused for server load.
@@ -106,75 +94,13 @@ class CachePreloader extends ActionSchedulerProcess {
 	}
 
 	/**
-	 * Persist compact batches so large preloads do not write one action per URL.
+	 * Persist URLs collected during this request in the shared URL table.
 	 *
-	 * @return bool
-	 */
-	public function dispatch() {
-		if ( empty( $this->data ) ) {
-			return parent::dispatch();
-		}
-
-		$this->data = $this->batch_urls();
-		$dispatched = parent::dispatch();
-
-		// Restore URLs from any batches that Action Scheduler did not accept.
-		$this->data = $this->flatten_queue_items( $this->data );
-
-		return $dispatched;
-	}
-
-	/**
-	 * Store partial preload URLs and fall back to the legacy scheduler payload if needed.
-	 *
-	 * @return bool
+	 * @return bool Whether every URL was stored. Unsaved URLs stay in the request queue.
 	 */
 	public function dispatch_incremental() {
 		$this->data = IncrementalPreloadQueue::enqueue( $this->data );
-		return empty( $this->data ) || $this->dispatch();
-	}
-
-	/**
-	 * Warm one eligible incremental URL and verify its configured cache variants.
-	 *
-	 * @param string $url Page URL.
-	 * @param array  $settings Current cache settings.
-	 * @param bool   $track_result Whether to verify the work for URL history.
-	 * @return string Last result for the URL.
-	 */
-	public function process_incremental_url( $url, array $settings, $track_result = true ) {
-		$delay = absint( $settings['preload_request_interval'] ) * 1000000;
-		if ( ! $track_result ) {
-			$this->settings = $settings;
-			$this->preload_url( $url, $delay );
-			return 'unconfirmed';
-		}
-
-		$variants  = ! empty( $settings['cache_mobile'] ) && ! empty( $settings['cache_mobile_separate_file'] ) ? [ false, true ] : [ false ];
-		$gzip      = ! empty( $settings['gzip_compression'] );
-		$warmed    = false;
-		$confirmed = true;
-		foreach ( $variants as $mobile ) {
-			if ( is_url_cached( $url, $mobile, $gzip, true ) ) {
-				continue;
-			}
-
-			$args     = $mobile ? [ 'user-agent' => Preloader::mobile_user_agent() ] : [];
-			$response = Preloader::preload_request( $url, $args, 3 );
-			$code     = (int) wp_remote_retrieve_response_code( $response );
-			clearstatcache();
-			if ( $code >= 200 && $code < 300 && is_url_cached( $url, $mobile, $gzip, true ) ) {
-				$warmed = true;
-			} else {
-				$confirmed = false;
-			}
-			Preloader::wait( $delay );
-		}
-
-		if ( ! $confirmed ) {
-			return 'unconfirmed';
-		}
-		return $warmed ? 'warmed' : 'cached';
+		return empty( $this->data );
 	}
 
 	/**
@@ -302,70 +228,6 @@ class CachePreloader extends ActionSchedulerProcess {
 	}
 
 	/**
-	 * Build queue items within Action Scheduler's argument size limit.
-	 *
-	 * @return array
-	 */
-	private function batch_urls() {
-		$batches = [];
-		$batch   = [];
-		$bytes   = 0;
-		foreach ( array_unique( $this->data ) as $url ) {
-			$url_bytes = strlen( (string) wp_json_encode( $url ) ) + 1;
-			if ( $batch && ( count( $batch ) >= self::MAX_QUEUED_URLS || $bytes + $url_bytes > self::MAX_BATCH_URL_BYTES ) ) {
-				$batches[] = $batch;
-				$batch     = [];
-				$bytes     = 0;
-			}
-			if ( $url_bytes > self::MAX_BATCH_URL_BYTES ) {
-				// Keep the original single-URL format when the batch size limit is too small.
-				$batches[] = $url;
-				continue;
-			}
-			$batch[] = $url;
-			$bytes  += $url_bytes;
-		}
-		if ( $batch ) {
-			$batches[] = $batch;
-		}
-
-		return $batches;
-	}
-
-	/**
-	 * Expand a mix of individual URLs and URL batches.
-	 *
-	 * @param array $items Queue items.
-	 * @return array
-	 */
-	private function flatten_queue_items( array $items ) {
-		$batches = [];
-		foreach ( $items as $item ) {
-			$batches[] = (array) $item;
-		}
-		return array_merge( ...$batches );
-	}
-
-	/**
-	 * Keep the queue inspection API returning a flat list of URLs.
-	 *
-	 * @param int $limit Maximum number of URLs to return.
-	 * @return array
-	 */
-	public function get_batches( $limit = 0 ) {
-		$batches = parent::get_batches( $limit );
-
-		if ( empty( $batches ) ) {
-			return $batches;
-		}
-
-		$urls             = $this->flatten_queue_items( $batches[0]->data );
-		$batches[0]->data = $limit > 0 ? array_slice( $urls, 0, $limit ) : $urls;
-
-		return $batches;
-	}
-
-	/**
 	 * Supported preloading options
 	 * Options are the key of plugin settings
 	 *
@@ -380,71 +242,15 @@ class CachePreloader extends ActionSchedulerProcess {
 	}
 
 	/**
-	 * Task
+	 * Move a preload action left by version 4.0 into the shared URL table.
 	 *
-	 * Perform Preload Tasks
+	 * @param mixed $item URL or URL batch.
 	 *
-	 * @param mixed $item Queue item to iterate over
-	 *
-	 * @return mixed
+	 * @return mixed False when stored, otherwise the URLs to retry.
 	 */
 	protected function task( $item ) {
-		$this->settings = \PoweredCache\Utils\get_settings();
-
-		if ( empty( $this->settings['enable_cache_preload'] ) || empty( $this->settings['enable_page_cache'] ) ) {
-			\PoweredCache\Utils\log( 'Preload task skipped because page cache or cache preload is disabled.' );
-			return false;
-		}
-
-		$delay    = absint( $this->settings['preload_request_interval'] ) * 1000000; // convert to microseconds
-		$urls     = array_values( (array) $item );
-		$deadline = microtime( true ) + self::RUN_TIME_BUDGET;
-
-		foreach ( $urls as $index => $url ) {
-			if ( ! $this->should_continue() ) {
-				\PoweredCache\Utils\log( 'Preload task aborted early due to system load' );
-				return is_array( $item ) ? array_slice( $urls, $index ) : $item;
-			}
-
-			if ( $index > 0 && ( $index >= self::MAX_URLS_PER_RUN || microtime( true ) >= $deadline ) ) {
-				// If the continuation cannot be enqueued, retry only the unprocessed URLs.
-				$remaining = array_slice( $urls, $index );
-				$action_id = as_enqueue_async_action( $this->get_action_hook(), [ $remaining ], self::ACTION_SCHEDULER_GROUP, false, $this->get_action_priority() );
-				return $action_id ? false : $remaining;
-			}
-
-			$this->preload_url( $url, $delay );
-		}
-
-		return false;
-	}
-
-	/**
-	 * Warm the applicable cache variants of one URL.
-	 *
-	 * @param string $item  URL to warm.
-	 * @param int    $delay Delay between requests in microseconds.
-	 */
-	private function preload_url( $item, $delay ) {
-		\PoweredCache\Utils\log( sprintf( 'Preloading..: %s', $item ) );
-
-		if ( filter_var( $item, FILTER_VALIDATE_URL ) ) {
-
-			if ( ! is_url_cached( $item, false, $this->settings['gzip_compression'] ) ) {
-				Preloader::preload_request( $item );
-				Preloader::wait( $delay );
-			}
-
-			// make the preload request by using mobile agent
-			if ( $this->settings['cache_mobile'] && $this->settings['cache_mobile_separate_file'] ) {
-				if ( ! is_url_cached( $item, true, $this->settings['gzip_compression'] ) ) {
-					Preloader::preload_request( $item, [ 'user-agent' => Preloader::mobile_user_agent() ] );
-					Preloader::wait( $delay );
-				}
-			}
-		}
-
-		\PoweredCache\Utils\log( sprintf( 'Preloaded...: %s', $item ) );
+		$remaining = IncrementalPreloadQueue::enqueue( array_values( array_filter( (array) $item, [ Preloader::factory(), 'should_preload_url' ] ) ) );
+		return $remaining ? $remaining : false;
 	}
 
 	/**
