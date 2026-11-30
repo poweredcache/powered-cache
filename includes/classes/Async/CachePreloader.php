@@ -17,6 +17,9 @@ class CachePreloader extends ActionSchedulerProcess {
 
 	public const ACTION_HOOK = 'powered_cache_preload';
 
+	// Pauses up to this many seconds happen inside the worker, so the runner does not wait for the next scheduler tick.
+	public const INLINE_WAIT = 5;
+
 	// Variant results are stored in the URL table while the mobile request waits.
 	private const VARIANT_RESULTS = [
 		1 => 'cached',
@@ -166,7 +169,7 @@ class CachePreloader extends ActionSchedulerProcess {
 	private function warm_queue_variant( $url, $mobile, $gzip, array $settings, $deadline, &$next_request, &$request_budget, $retried ) {
 		$started = microtime( true );
 		$delay   = $next_request - $started;
-		if ( ! $request_budget || $delay > 5 || max( $started, $next_request ) + 1 > $deadline ) {
+		if ( ! $request_budget || $delay > self::INLINE_WAIT || max( $started, $next_request ) + 1 > $deadline ) {
 			return null;
 		}
 		if ( $delay > 0 ) {

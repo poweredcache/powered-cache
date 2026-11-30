@@ -176,7 +176,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 		$preloader->shouldReceive( 'should_preload_url' )->once()->with( $url )->andReturn( true );
 		$worker = \Mockery::mock( CachePreloader::class );
 		$worker->shouldReceive( 'should_continue' )->once()->andReturn( true );
-		$worker->shouldReceive( 'process_queue_url' )->once()->with( $url, $settings, \Mockery::type( 'float' ), 0.0, 4, 0, false )->andReturn( [ 'result' => 'warmed' ] );
+		$worker->shouldReceive( 'process_queue_url' )->once()->with( $url, $settings, \Mockery::type( 'float' ), 0.0, 20, 0, false )->andReturn( [ 'result' => 'warmed' ] );
 		$factory = \Patchwork\redefine(
 			Preloader::class . '::factory',
 			static function () use ( $preloader ) {

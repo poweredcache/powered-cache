@@ -709,13 +709,14 @@ class FullPreload {
 	}
 
 	/**
-	 * Wait for the scheduler until the checkpoint is due.
+	 * Wait for the scheduler until the checkpoint is due. The URL worker waits for short request pacing itself.
 	 *
 	 * @param array $state Checkpoint to schedule.
 	 * @return bool
 	 */
 	private static function step_needs_delay( array $state ) {
-		return $state['due'] > microtime( true );
+		$inline = $state['draining'] && '' === $state['waiting'] ? CachePreloader::INLINE_WAIT : 0;
+		return $state['due'] > microtime( true ) + $inline;
 	}
 
 	/**

@@ -389,6 +389,32 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * Short request pacing continues at once, so the run does not wait for the next scheduler tick.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_short_pacing_continues_without_a_scheduled_delay() {
+		$this->harness( $this->settings(), $this->preloader() );
+		$this->drains = [
+			[
+				'due'     => 1800000002,
+				'waiting' => '',
+			],
+		];
+
+		FullPreload::start();
+		$this->run_actions( 2 );
+
+		$this->assertTrue( $this->options['powered_cache_full_preload_state']['draining'] );
+		$this->assertSame( [ [ 0, [ 'run-1', 2 ] ] ], $this->actions );
+
+		$this->run_actions();
+		$this->assertCount( 4, $this->batches );
+		$this->assertConditionsMet();
+	}
+
+	/**
 	 * A rejected enqueue leaves the run to the recovery event, with one pending action afterwards.
 	 *
 	 * @runInSeparateProcess

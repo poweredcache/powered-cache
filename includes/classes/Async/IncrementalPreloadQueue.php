@@ -31,7 +31,8 @@ class IncrementalPreloadQueue {
 	private const DEBOUNCE = 10;
 	private const BATCH_SIZE = 5;
 	private const MAX_CHECKS = 50;
-	private const MAX_REQUESTS = 4;
+	// The time budget normally ends a batch first. This caps fast sites.
+	private const MAX_REQUESTS = 20;
 	private const TIME_BUDGET = 10;
 	// Full runs skip URLs with these results until the backoff ends or their content changes.
 	private const BACKOFF_RESULTS = [ 'not_cacheable', 'redirect', 'not_found' ];
@@ -317,6 +318,10 @@ class IncrementalPreloadQueue {
 
 		$next_incremental = self::next_due();
 		$next_request     = (int) ceil( $next_request );
+		if ( ! $waiting && $next_request <= time() + CachePreloader::INLINE_WAIT ) {
+			// The next worker waits for request pacing itself.
+			$next_request = time();
+		}
 		if ( $next_incremental && ! empty( $settings['enable_cache_preload'] ) && ( ! $run_id || ! is_multisite() || ! ms_is_switched() ) ) {
 			self::schedule( max( $next_incremental, $wait_until, $next_request ), true );
 		}
