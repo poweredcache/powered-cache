@@ -243,7 +243,9 @@ class Preloader {
 	 */
 	public function filter_preload_urls( array $preload_urls, $language = '' ) {
 		/**
-		 * Filters preload urls before sending to queue
+		 * Filters preload urls before sending to queue.
+		 *
+		 * Since 4.1 the full preload calls this once for each discovered batch.
 		 *
 		 * @hook   populate_preload_queue_urls
 		 *
