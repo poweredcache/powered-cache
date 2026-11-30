@@ -27,9 +27,8 @@ class FullPreload {
 	private const RECOVERY_TIME   = 60;
 
 	private const EMPTY_RESULTS = [
-		'warmed'      => 0,
-		'cached'      => 0,
-		'unconfirmed' => 0,
+		'warmed' => 0,
+		'cached' => 0,
 	];
 
 	/**

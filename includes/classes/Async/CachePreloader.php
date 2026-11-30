@@ -17,9 +17,15 @@ class CachePreloader extends ActionSchedulerProcess {
 
 	public const ACTION_HOOK = 'powered_cache_preload';
 
-	private const VARIANT_CACHED = 1;
-	private const VARIANT_WARMED = 2;
-	private const VARIANT_UNCONFIRMED = 3;
+	// Variant results are stored in the URL table while the mobile request waits.
+	private const VARIANT_RESULTS = [
+		1 => 'cached',
+		2 => 'warmed',
+		3 => 'not_cacheable',
+		4 => 'redirect',
+		5 => 'not_found',
+		6 => 'failed',
+	];
 
 	/**
 	 * Whether the most recent continuation check paused for server load.
@@ -116,27 +122,32 @@ class CachePreloader extends ActionSchedulerProcess {
 	 * @return array|null Result or retry time. Null when the worker must yield.
 	 */
 	public function process_queue_url( $url, array $settings, $deadline, &$next_request, &$request_budget, &$variant_state, $retried ) {
-		$split     = ! empty( $settings['cache_mobile'] ) && ! empty( $settings['cache_mobile_separate_file'] );
-		$variants  = ! $split ? [ false ] : ( $variant_state ? [ true ] : [ false, true ] );
-		$gzip      = ! empty( $settings['gzip_compression'] );
-		$warmed    = $split && self::VARIANT_WARMED === $variant_state;
-		$confirmed = ! $split || self::VARIANT_UNCONFIRMED !== $variant_state;
+		$split    = ! empty( $settings['cache_mobile'] ) && ! empty( $settings['cache_mobile_separate_file'] );
+		$variants = ! $split ? [ false ] : ( $variant_state ? [ true ] : [ false, true ] );
+		$gzip     = ! empty( $settings['gzip_compression'] );
+		$results  = $split && isset( self::VARIANT_RESULTS[ $variant_state ] ) ? [ self::VARIANT_RESULTS[ $variant_state ] ] : [];
 		foreach ( $variants as $mobile ) {
-			$variant_result = self::VARIANT_CACHED;
+			$variant_result = 'cached';
 			if ( ! is_url_cached( $url, $mobile, $gzip, true ) ) {
 				$variant_result = $this->warm_queue_variant( $url, $mobile, $gzip, $settings, $deadline, $next_request, $request_budget, $retried );
 				if ( null === $variant_result || is_array( $variant_result ) ) {
 					return $variant_result;
 				}
 			}
-			$confirmed = $confirmed && self::VARIANT_UNCONFIRMED !== $variant_result;
-			$warmed    = $warmed || self::VARIANT_WARMED === $variant_result;
+			$results[] = $variant_result;
 			if ( $split && ! $mobile ) {
-				$variant_state = $variant_result;
+				$variant_state = (int) array_search( $variant_result, self::VARIANT_RESULTS, true );
 				$retried       = false;
 			}
 		}
-		return [ 'result' => $confirmed ? ( $warmed ? 'warmed' : 'cached' ) : 'unconfirmed' ];
+
+		// Report the first problem, so a missing mobile file is not hidden by a warmed desktop file.
+		foreach ( $results as $result ) {
+			if ( 'cached' !== $result && 'warmed' !== $result ) {
+				return [ 'result' => $result ];
+			}
+		}
+		return [ 'result' => in_array( 'warmed', $results, true ) ? 'warmed' : 'cached' ];
 	}
 
 	/**
@@ -150,7 +161,7 @@ class CachePreloader extends ActionSchedulerProcess {
 	 * @param float  $next_request Earliest time for the next HTTP request.
 	 * @param int    $request_budget Remaining HTTP requests.
 	 * @param bool   $retried Whether this variant already had a transient failure.
-	 * @return int|array|null Verified result, retry time, or null if the worker must yield.
+	 * @return string|array|null Result, retry time, or null if the worker must yield.
 	 */
 	private function warm_queue_variant( $url, $mobile, $gzip, array $settings, $deadline, &$next_request, &$request_budget, $retried ) {
 		$started = microtime( true );
@@ -179,10 +190,20 @@ class CachePreloader extends ActionSchedulerProcess {
 			$backoff      = max( 15, self::retry_after( $response ) );
 			$next_request = max( $next_request, $finished + $backoff );
 			\PoweredCache\Utils\log( sprintf( 'Preload request for %s returned %s.', $url, is_wp_error( $response ) ? $response->get_error_code() : $code ) );
-			return $retried ? self::VARIANT_UNCONFIRMED : [ 'retry' => (int) ceil( $next_request ) ];
+			return $retried ? 'failed' : [ 'retry' => (int) ceil( $next_request ) ];
+		}
+		if ( $code >= 300 && $code < 400 ) {
+			return 'redirect';
+		}
+		if ( 404 === $code || 410 === $code ) {
+			return 'not_found';
+		}
+		if ( $code < 200 || $code >= 300 ) {
+			return 'failed';
 		}
 		clearstatcache();
-		return $code >= 200 && $code < 300 && is_url_cached( $url, $mobile, $gzip, true ) ? self::VARIANT_WARMED : self::VARIANT_UNCONFIRMED;
+		// The page answered, but page-cache rules or the page itself prevented a cache file.
+		return is_url_cached( $url, $mobile, $gzip, true ) ? 'warmed' : 'not_cacheable';
 	}
 
 	/**

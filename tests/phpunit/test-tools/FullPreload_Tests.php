@@ -349,7 +349,6 @@ class FullPreload_Tests extends TestCase {
 				'processed'   => 124,
 				'warmed'      => 123,
 				'cached'      => 1,
-				'unconfirmed' => 0,
 			],
 			$this->options['powered_cache_full_preload_last_run']
 		);

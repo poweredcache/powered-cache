@@ -246,7 +246,7 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 
 			$clock  = $next_request;
 			$budget = 4;
-			$this->assertSame( [ 'result' => 'unconfirmed' ], $worker->process_queue_url( $url, $settings, $clock + 10, $next_request, $budget, $variant_state, false ) );
+			$this->assertSame( [ 'result' => 'not_cacheable' ], $worker->process_queue_url( $url, $settings, $clock + 10, $next_request, $budget, $variant_state, false ) );
 			$this->assertSame( [ [], [ 'user-agent' => 'Mobile' ] ], $requests );
 			$this->assertConditionsMet();
 		} finally {

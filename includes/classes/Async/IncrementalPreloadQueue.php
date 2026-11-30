@@ -404,8 +404,11 @@ class IncrementalPreloadQueue {
 				"SELECT COALESCE(SUM(due > 0), 0) AS pending,
 					COALESCE(SUM(due = 0 AND last_result = 'warmed'), 0) AS warmed,
 					COALESCE(SUM(due = 0 AND last_result = 'cached'), 0) AS cached,
-					COALESCE(SUM(due = 0 AND last_result = 'unconfirmed'), 0) AS unconfirmed,
 					COALESCE(SUM(due = 0 AND last_result = 'skipped'), 0) AS skipped,
+					COALESCE(SUM(due = 0 AND last_result = 'redirect'), 0) AS redirect,
+					COALESCE(SUM(due = 0 AND last_result = 'not_found'), 0) AS not_found,
+					COALESCE(SUM(due = 0 AND last_result = 'not_cacheable'), 0) AS not_cacheable,
+					COALESCE(SUM(due = 0 AND last_result = 'failed'), 0) AS failed,
 					COALESCE(MAX(last_warmed_at), 0) AS last_warmed_at
 				FROM %i
 				WHERE network_id = %d AND site_id = %d AND (due > 0 OR last_checked_at >= %d)",

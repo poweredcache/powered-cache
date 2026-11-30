@@ -129,4 +129,108 @@ class CachePreloader_Tests extends TestCase {
 		$this->assertTrue( $worker->dispatch_incremental() );
 		$this->assertSame( [ 'https://example.test/second/' ], $calls[1] );
 	}
+
+	/**
+	 * Each HTTP outcome is reported as its own result, including a failed mobile variant.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider http_outcomes
+	 *
+	 * @param int|string $desktop Desktop status, or "error".
+	 * @param int        $mobile Mobile status.
+	 * @param bool       $retried Whether the URL already had a transient failure.
+	 * @param mixed      $expected Expected outcome, "retry", or null when the worker yields.
+	 */
+	public function test_results_follow_the_http_outcome( $desktop, $mobile, $retried, $expected ) {
+		$url      = 'https://example.test/page/';
+		$settings = [
+			'cache_mobile'               => true,
+			'cache_mobile_separate_file' => true,
+			'preload_request_interval'   => 0,
+		];
+		$cached   = [];
+		\WP_Mock::userFunction( 'absint', [ 'return_arg' => 0 ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+		\WP_Mock::userFunction( 'wp_remote_retrieve_header', [ 'return' => '' ] );
+		\WP_Mock::userFunction( 'is_wp_error', [ 'return' => static function ( $response ) {
+			return is_object( $response );
+		} ] );
+		\WP_Mock::userFunction( 'wp_remote_retrieve_response_code', [ 'return' => static function ( $response ) {
+			return is_array( $response ) ? $response['code'] : '';
+		} ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\is_url_cached', [ 'return' => static function ( $target, $is_mobile ) use ( &$cached ) {
+			return ! empty( $cached[ (int) $is_mobile ] );
+		} ] );
+		$patches = [
+			\Patchwork\redefine( Preloader::class . '::mobile_user_agent', static function () {
+				return 'Mobile';
+			} ),
+			\Patchwork\redefine( Preloader::class . '::get_request_interval', static function ( $delay ) {
+				return $delay;
+			} ),
+			\Patchwork\redefine( Preloader::class . '::preload_request', static function ( $target, $args ) use ( $desktop, $mobile, &$cached ) {
+				$is_mobile = ! empty( $args );
+				$status    = $is_mobile ? $mobile : $desktop;
+				if ( 'error' === $status ) {
+					return new class() {
+						/**
+						 * Error code of a failed connection.
+						 *
+						 * @return string
+						 */
+						public function get_error_code() {
+							return 'http_request_failed';
+						}
+					};
+				}
+				// A 200 with "cached" creates the file; a plain 200 is a page that cannot be cached.
+				if ( 'cached' === $status ) {
+					$cached[ (int) $is_mobile ] = true;
+					$status = 200;
+				}
+				return [ 'code' => $status ];
+			} ),
+		];
+
+		try {
+			$worker        = new CachePreloader();
+			$next_request  = 0.0;
+			$budget        = 4;
+			$variant_state = 0;
+			$outcome = $worker->process_queue_url( $url, $settings, microtime( true ) + 10, $next_request, $budget, $variant_state, $retried );
+			if ( null === $expected ) {
+				// The desktop failure is kept while the worker waits before the mobile request.
+				$this->assertNull( $outcome );
+				$this->assertSame( 6, $variant_state );
+			} elseif ( 'retry' === $expected ) {
+				// Transient failures wait at least 15 seconds before the same URL is retried.
+				$this->assertGreaterThanOrEqual( time() + 15, $outcome['retry'] );
+			} else {
+				$this->assertSame( $expected, $outcome );
+			}
+		} finally {
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
+		}
+	}
+
+	/**
+	 * HTTP outcomes for desktop and mobile requests.
+	 *
+	 * @return array
+	 */
+	public function http_outcomes() {
+		return [
+			'both variants warmed'          => [ 'cached', 'cached', false, [ 'result' => 'warmed' ] ],
+			'page excluded from cache'      => [ 200, 200, false, [ 'result' => 'not_cacheable' ] ],
+			'mobile variant not cacheable'  => [ 'cached', 200, false, [ 'result' => 'not_cacheable' ] ],
+			'redirect'                      => [ 301, 301, false, [ 'result' => 'redirect' ] ],
+			'removed page'                  => [ 410, 410, false, [ 'result' => 'not_found' ] ],
+			'blocked by a firewall'         => [ 403, 403, false, [ 'result' => 'failed' ] ],
+			'first server error is retried' => [ 503, 503, false, 'retry' ],
+			'second server error fails'     => [ 'error', 'error', true, null ],
+		];
+	}
 }

@@ -2265,17 +2265,62 @@ const PremiumComparisonModal = ({ onClose }) => (
  * @param {object} counts Preload result counts.
  * @param {number} [counts.warmed] Warmed count.
  * @param {number} [counts.cached] Already cached count.
- * @param {number} [counts.unconfirmed] Unconfirmed count.
+ * @param {number} [counts.not_cacheable] Pages that answered without creating a cache file.
+ * @param {number} [counts.redirect] Redirected URLs.
+ * @param {number} [counts.not_found] URLs that returned 404 or 410.
+ * @param {number} [counts.failed] URLs whose request failed.
+ * @param {number} [counts.skipped] URLs excluded by cache rules.
  * @returns {string} Formatted result counts.
  */
-const preloadResultCounts = ({ warmed = 0, cached = 0, unconfirmed = 0 }) =>
-	sprintf(
-		/* translators: 1: warmed count, 2: already cached count, 3: unconfirmed count. */
-		__('Warmed: %1$s. Already cached: %2$s. Cache not confirmed: %3$s.', 'powered-cache'),
-		warmed.toLocaleString(),
-		cached.toLocaleString(),
-		unconfirmed.toLocaleString(),
-	);
+const preloadResultCounts = ({
+	warmed = 0,
+	cached = 0,
+	not_cacheable: notCacheable = 0,
+	redirect = 0,
+	not_found: notFound = 0,
+	failed = 0,
+	skipped = 0,
+}) =>
+	[
+		sprintf(
+			/* translators: 1: warmed count, 2: already cached count. */
+			__('Warmed: %1$s. Already cached: %2$s.', 'powered-cache'),
+			warmed.toLocaleString(),
+			cached.toLocaleString(),
+		),
+		notCacheable > 0 &&
+			sprintf(
+				/* translators: %s: number of pages that answered without creating a cache file. */
+				__('Not cacheable: %s.', 'powered-cache'),
+				notCacheable.toLocaleString(),
+			),
+		redirect > 0 &&
+			sprintf(
+				/* translators: %s: number of redirected URLs. */
+				__('Redirected: %s.', 'powered-cache'),
+				redirect.toLocaleString(),
+			),
+		notFound > 0 &&
+			sprintf(
+				/* translators: %s: number of URLs that returned 404 or 410. */
+				__('Not found: %s.', 'powered-cache'),
+				notFound.toLocaleString(),
+			),
+		failed > 0 &&
+			sprintf(
+				/* translators: %s: number of URLs whose request failed. */
+				__('Failed: %s.', 'powered-cache'),
+				failed.toLocaleString(),
+			),
+		skipped > 0 &&
+			sprintf(
+				/* translators: %s: number of URLs excluded by cache rules. */
+				__('Excluded: %s.', 'powered-cache'),
+				skipped.toLocaleString(),
+			),
+	]
+		.filter(Boolean)
+		.join(' ');
 
 /**
  * Show a refreshable snapshot of full and incremental preload status.
