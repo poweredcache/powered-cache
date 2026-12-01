@@ -303,11 +303,14 @@ class Install {
 	 * @return bool Whether the queue migration can be marked complete.
 	 */
 	protected function upgrade_41( $current_version, $network_wide = false ) {
-		// The incremental queue tracks its own schema and falls back to Action Scheduler on failure.
-		IncrementalPreloadQueue::maybe_install_schema();
+		$installed = IncrementalPreloadQueue::maybe_install_schema();
 
 		if ( ! $current_version || version_compare( $current_version, '4.1', '>=' ) ) {
 			return true;
+		}
+		// Keep pending 4.0 preload jobs until their replacement queue exists, and retry on a later request.
+		if ( ! $installed ) {
+			return false;
 		}
 		if ( ! function_exists( 'as_unschedule_all_actions' ) || ( class_exists( '\ActionScheduler', false ) && ! \ActionScheduler::is_initialized() ) ) {
 			return false;

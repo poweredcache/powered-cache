@@ -380,6 +380,45 @@ class Install_Tests extends TestCase {
 	}
 
 	/**
+	 * Without the URL table, pending 4.0 preload jobs stay and the upgrade is retried later.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_upgrade_41_keeps_legacy_jobs_when_the_url_table_is_unavailable() {
+		\WP_Mock::userFunction(
+			'get_option',
+			[
+				'args'   => [ Constants\DB_VERSION_OPTION_NAME ],
+				'return' => '4.0',
+			]
+		);
+		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions', [ 'times' => 0 ] );
+		\WP_Mock::userFunction( 'update_option', [ 'times' => 0 ] );
+		$install = \Patchwork\redefine(
+			Async\IncrementalPreloadQueue::class . '::maybe_install_schema',
+			static function () {
+				return false;
+			}
+		);
+		$start = \Patchwork\redefine(
+			Async\FullPreload::class . '::start',
+			function () {
+				$this->fail( 'A full run must not start without the URL table.' );
+			}
+		);
+
+		try {
+			( new Testable_Install() )->maybe_upgrade();
+			$this->assertConditionsMet();
+		} finally {
+			\Patchwork\restore( $install );
+			\Patchwork\restore( $start );
+		}
+	}
+
+	/**
 	 * Preload configurations a site can have during the migration.
 	 *
 	 * @return array
