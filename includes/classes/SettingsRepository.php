@@ -160,9 +160,10 @@ class SettingsRepository {
 			$settings['combine_js'] = false;
 		}
 
-		// 4.1 added preload speeds. A 4.0 interval changed from the 2-second default keeps its exact value as a custom speed.
-		if ( ! isset( $settings['preload_speed'] ) && isset( $settings['preload_request_interval'] ) && is_numeric( $settings['preload_request_interval'] ) && 2 !== (int) $settings['preload_request_interval'] ) {
-			$settings['preload_speed'] = 'custom';
+		// 4.1 added preload speeds. Existing sites keep their 4.0 pace: the 2-second default is Gentle, and other intervals stay as a custom speed.
+		if ( $settings && ! isset( $settings['preload_speed'] ) ) {
+			$interval                  = $settings['preload_request_interval'] ?? 2;
+			$settings['preload_speed'] = is_numeric( $interval ) && 2 !== (int) $interval ? 'custom' : 'gentle';
 		}
 
 		return $settings;

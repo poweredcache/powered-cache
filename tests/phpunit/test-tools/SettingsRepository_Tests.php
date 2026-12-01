@@ -259,7 +259,7 @@ class SettingsRepository_Tests extends TestCase {
 	}
 
 	/**
-	 * A 4.0 request interval changed from the default keeps its value as a custom speed.
+	 * Existing sites keep their 4.0 pace: the default interval is Gentle and other intervals stay custom.
 	 *
 	 * @dataProvider preload_intervals
 	 *
@@ -279,7 +279,9 @@ class SettingsRepository_Tests extends TestCase {
 	 */
 	public function preload_intervals() {
 		return array(
-			'default interval'     => array( array( 'preload_request_interval' => 2 ), null ),
+			'new install'          => array( array(), null ),
+			'default interval'     => array( array( 'preload_request_interval' => 2 ), 'gentle' ),
+			'interval not saved'   => array( array( 'enable_page_cache' => true ), 'gentle' ),
 			'faster interval'      => array( array( 'preload_request_interval' => 1 ), 'custom' ),
 			'slower interval'      => array( array( 'preload_request_interval' => 5 ), 'custom' ),
 			'speed already chosen' => array(
