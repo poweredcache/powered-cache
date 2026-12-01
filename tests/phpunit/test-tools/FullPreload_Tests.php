@@ -359,6 +359,7 @@ class FullPreload_Tests extends TestCase {
 		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
 		$this->assertSame(
 			[
+				'id'          => 'run-1',
 				'finished_at' => 1800000000,
 				'processed'   => 124,
 				'warmed'      => 123,
@@ -525,6 +526,87 @@ class FullPreload_Tests extends TestCase {
 		$this->assertGreaterThan( 0, $statuses );
 		$this->assertSame( [], $this->actions );
 		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * A foreground run that stops early reports no result, even when an earlier run left one.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_foreground_run_that_stops_reports_no_result() {
+		$this->harness( $this->settings(), \Mockery::mock( Preloader::class ) );
+		\WP_Mock::userFunction( 'wp_cache_delete' );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+		$this->patches[] = \Patchwork\redefine(
+			IncrementalPreloadQueue::class . '::maybe_install_schema',
+			static function () {
+				return false;
+			}
+		);
+		$this->options['powered_cache_full_preload_last_run'] = [
+			'id'          => 'earlier-run',
+			'finished_at' => 1700000000,
+			'processed'   => 9,
+			'warmed'      => 9,
+		];
+
+		$this->assertSame( [], FullPreload::run_now() );
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * Post and term limits saved with a run apply in every background step.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_saved_limits_apply_in_background_steps() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->andReturn( [ [ 1 => 'https://example.test/post-1/' ], '2026-01-01 00:00:00' ] );
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'absint', [ 'return_arg' => 0 ] );
+		\WP_Mock::expectFilterAdded( 'powered_cache_preload_post_limit', \WP_Mock\Functions::type( 'callable' ), PHP_INT_MAX );
+		\WP_Mock::expectFilterAdded( 'powered_cache_preload_term_limit', \WP_Mock\Functions::type( 'callable' ), PHP_INT_MAX );
+		$removed = [];
+		\WP_Mock::userFunction(
+			'remove_filter',
+			[
+				'return' => static function ( $hook, $callback, $priority ) use ( &$removed ) {
+					$removed[ $hook ] = [ $callback(), $priority ];
+				},
+			]
+		);
+
+		FullPreload::start(
+			'',
+			false,
+			true,
+			[
+				'preload_homepage'   => false,
+				'preload_public_tax' => false,
+				'preload_post_limit' => 2,
+				'preload_term_limit' => 5,
+			]
+		);
+		$this->run_actions();
+
+		$this->assertSame( [ [ 'https://example.test/post-1/' ] ], $this->batches );
+		// Each step adds the saved limits and removes them again afterwards.
+		$this->assertSame(
+			[
+				'powered_cache_preload_post_limit' => [ 2, PHP_INT_MAX ],
+				'powered_cache_preload_term_limit' => [ 5, PHP_INT_MAX ],
+			],
+			$removed
+		);
 		$this->assertConditionsMet();
 	}
 

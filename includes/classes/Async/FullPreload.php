@@ -162,12 +162,35 @@ class FullPreload {
 	}
 
 	/**
+	 * Apply post and term limits saved with a run, so they hold when the background runner continues it.
+	 *
+	 * @param array $settings Settings for the run.
+	 * @return array Callbacks added, keyed by hook.
+	 */
+	private static function add_limit_filters( array $settings ) {
+		$callbacks = [];
+		foreach ( [
+			'preload_post_limit' => 'powered_cache_preload_post_limit',
+			'preload_term_limit' => 'powered_cache_preload_term_limit',
+		] as $key => $hook ) {
+			if ( isset( $settings[ $key ] ) ) {
+				$limit              = absint( $settings[ $key ] );
+				$callbacks[ $hook ] = static function () use ( $limit ) {
+					return $limit;
+				};
+				add_filter( $hook, $callbacks[ $hook ], PHP_INT_MAX );
+			}
+		}
+		return $callbacks;
+	}
+
+	/**
 	 * Run a full preload in this process, for WP-CLI. The background runner continues it if the process stops.
 	 *
 	 * @param string        $language Language selection.
-	 * @param array         $overrides Settings that apply to this run only, such as the URL sources.
+	 * @param array         $overrides Settings that apply to this run only, such as the URL sources, preload_post_limit and preload_term_limit.
 	 * @param callable|null $progress Receives the run status after each step.
-	 * @return array Summary of the finished run, or an empty array if it could not start.
+	 * @return array Summary of the finished run, or an empty array if it could not start or stopped before finishing.
 	 */
 	public static function run_now( $language = '', array $overrides = [], $progress = null ) {
 		return self::on_scheduler_site(
@@ -208,7 +231,9 @@ class FullPreload {
 					}
 				}
 				wp_cache_delete( self::LAST_RUN_OPTION, 'options' );
-				return (array) get_option( self::LAST_RUN_OPTION, [] );
+				$summary = (array) get_option( self::LAST_RUN_OPTION, [] );
+				// A run that stopped early leaves an earlier run's summary in place.
+				return ( $summary['id'] ?? '' ) === $id ? $summary : [];
 			}
 		);
 	}
@@ -386,10 +411,18 @@ class FullPreload {
 					return true;
 				}
 				$checkpoint = $state;
-				$state      = self::advance( $state, $settings );
+				$limits     = self::add_limit_filters( $settings );
+				try {
+					$state = self::advance( $state, $settings );
+				} finally {
+					foreach ( $limits as $hook => $callback ) {
+						remove_filter( $hook, $callback, PHP_INT_MAX );
+					}
+				}
 				if ( 'complete' === $state['phase'] ) {
 					self::log_run( $checkpoint, 'Finished processing the run.' );
 					$summary = [
+						'id'          => $state['id'],
 						'finished_at' => time(),
 						'processed'   => $state['processed'],
 					] + $state['results'];
