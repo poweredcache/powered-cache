@@ -44,6 +44,7 @@ class Preloader_Tests extends TestCase {
 		);
 		\WP_Mock::onFilter( 'powered_cache_preload_post_limit' )->with( 1000 )->reply( 1025 );
 		\WP_Mock::userFunction( 'get_post_types', [ 'return' => [ 'post' ] ] );
+		\WP_Mock::userFunction( 'is_post_type_viewable', [ 'return' => true ] );
 		\WP_Mock::userFunction( 'esc_sql', [ 'return_arg' => 0 ] );
 		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
 
@@ -61,6 +62,77 @@ class Preloader_Tests extends TestCase {
 			$preloader->prepare_public_posts_page( 1000, 50, 1200, true );
 			$filter_installed = true;
 			$preloader->prepare_public_posts_page( 1000, 50, 1200, true );
+			$this->assertConditionsMet();
+		} finally {
+			$GLOBALS['wpdb'] = $previous_db;
+		}
+	}
+
+	/**
+	 * Public post types and taxonomies without front-end pages are not discovered, since they only return 404s.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_discovery_skips_types_without_front_end_pages() {
+		\WP_Mock::userFunction(
+			'get_post_types',
+			[
+				'return' => [
+					'post'      => 'post',
+					'ppp_email' => 'ppp_email',
+				],
+			]
+		);
+		\WP_Mock::userFunction(
+			'is_post_type_viewable',
+			[
+				'return' => static function ( $type ) {
+					return 'post' === $type;
+				},
+			]
+		);
+		\WP_Mock::userFunction(
+			'get_taxonomies',
+			[
+				'return' => [
+					'category'    => 'category',
+					'ppp_channel' => 'ppp_channel',
+				],
+			]
+		);
+		\WP_Mock::userFunction(
+			'is_taxonomy_viewable',
+			[
+				'return' => static function ( $taxonomy ) {
+					return 'category' === $taxonomy;
+				},
+			]
+		);
+		\WP_Mock::userFunction( 'has_filter', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'esc_sql', [ 'return_arg' => 0 ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+
+		$wpdb = \Mockery::mock();
+		$wpdb->posts = 'wp_posts';
+		$wpdb->shouldReceive( 'prepare' )->once()->with(
+			\Mockery::on(
+				static function ( $sql ) {
+					return false !== strpos( $sql, "post_type IN ( 'post' )" );
+				}
+			),
+			0,
+			1000,
+			50
+		)->andReturn( 'query' );
+		$wpdb->shouldReceive( 'get_col' )->once()->with( 'query' )->andReturn( [] );
+
+		$previous_db = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb'] = $wpdb;
+		try {
+			$preloader = new Preloader();
+			$preloader->prepare_public_posts_page( 1000, 50, 0, true );
+			$this->assertSame( [ 'category' => 'category' ], $preloader->get_preload_taxonomies() );
 			$this->assertConditionsMet();
 		} finally {
 			$GLOBALS['wpdb'] = $previous_db;

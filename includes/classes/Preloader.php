@@ -463,20 +463,24 @@ class Preloader {
 		 *
 		 * @hook   powered_cache_preload_post_types
 		 *
-		 * @param  {array} $types Public post types.
+		 * @param  {array} $types Public post types that have front-end pages.
 		 *
 		 * @return {array} New value.
 		 * @since  1.0
 		 */
 		$types = apply_filters(
 			'powered_cache_preload_post_types',
-			get_post_types(
-				array(
-					'public'             => true,
-					'publicly_queryable' => true,
+			// Public types without front-end pages, such as plugin data types, only return 404s.
+			array_filter(
+				get_post_types(
+					array(
+						'public'             => true,
+						'publicly_queryable' => true,
+					),
+					'names',
+					'or'
 				),
-				'names',
-				'or'
+				'is_post_type_viewable'
 			)
 		);
 
@@ -562,11 +566,11 @@ class Preloader {
 		 * Filters public taxonomies.
 		 *
 		 * @hook powered_cache_preload_taxonomies
-		 * @param {array} $taxonomies Public taxonomies.
+		 * @param {array} $taxonomies Public taxonomies that have front-end archives.
 		 * @return {array} New value.
 		 * @since 1.0
 		 */
-		return apply_filters( 'powered_cache_preload_taxonomies', get_taxonomies( [ 'public' => true ] ) );
+		return apply_filters( 'powered_cache_preload_taxonomies', array_filter( get_taxonomies( [ 'public' => true ] ), 'is_taxonomy_viewable' ) );
 	}
 
 	/**
