@@ -567,4 +567,41 @@ class IncrementalPreloadQueue_Tests extends TestCase {
 		}
 	}
 
+	/**
+	 * Problem examples are the newest recent URLs for each result that did not warm the cache.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_problem_urls_list_recent_examples_by_result() {
+		\WP_Mock::userFunction( 'get_site_option', [ 'return' => '1' ] );
+		\WP_Mock::userFunction( 'get_current_network_id', [ 'return' => 2 ] );
+		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 3 ] );
+		$wpdb = \Mockery::mock();
+		$wpdb->base_prefix = 'wp_';
+		$wpdb->shouldReceive( 'prepare' )->andReturnUsing(
+			static function ( $sql, ...$args ) {
+				return [ $sql, $args ];
+			}
+		);
+		$queried = [];
+		$wpdb->shouldReceive( 'get_col' )->times( 4 )->andReturnUsing(
+			function ( $query ) use ( &$queried ) {
+				$this->assertStringContainsString( 'due = 0 AND last_checked_at >= %d AND last_result = %s ORDER BY last_checked_at DESC LIMIT %d', $query[0] );
+				$this->assertSame( [ 'wp_powered_cache_preload_queue', 2, 3 ], array_slice( $query[1], 0, 3 ) );
+				$this->assertGreaterThanOrEqual( time() - 30 * DAY_IN_SECONDS - 1, $query[1][3] );
+				$this->assertSame( 5, $query[1][5] );
+				$queried[] = $query[1][4];
+				return 'not_found' === $query[1][4] ? [ 'https://example.test/old/' ] : [];
+			}
+		);
+		$previous_db = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb'] = $wpdb;
+		try {
+			$this->assertSame( [ 'not_found' => [ 'https://example.test/old/' ] ], IncrementalPreloadQueue::get_problem_urls() );
+			$this->assertSame( [ 'failed', 'not_found', 'redirect', 'not_cacheable' ], $queried );
+		} finally {
+			$GLOBALS['wpdb'] = $previous_db;
+		}
+	}
 }

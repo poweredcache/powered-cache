@@ -122,10 +122,16 @@ class SettingsRestController {
 	public function get_preload_stats( $request = null ) {
 		$full        = FullPreload::get_status();
 		$details     = null === $request || '0' !== $request->get_param( 'details' );
-		$incremental = $details ? IncrementalPreloadQueue::get_stats() : IncrementalPreloadQueue::get_activity();
+		$incremental = IncrementalPreloadQueue::get_activity();
+		if ( $details ) {
+			$incremental += IncrementalPreloadQueue::get_stats() + [ 'examples' => IncrementalPreloadQueue::get_problem_urls() ];
+		}
 		$date_format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
 		if ( ! empty( $full['last_run']['finished_at'] ) ) {
 			$full['last_run']['finished_label'] = wp_date( $date_format, $full['last_run']['finished_at'] );
+		}
+		if ( ! empty( $full['next_run'] ) ) {
+			$full['next_run_label'] = wp_date( $date_format, $full['next_run'] );
 		}
 		if ( ! empty( $incremental['last_warmed_at'] ) ) {
 			$incremental['last_warmed_label'] = wp_date( $date_format, $incremental['last_warmed_at'] );

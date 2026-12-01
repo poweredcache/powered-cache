@@ -1679,3 +1679,77 @@
 		grid-template-columns: 1fr;
 	}
 }
+
+.pc-preload-status .components-notice__content p {
+	margin: 0 0 8px;
+}
+
+.pc-preload-status__title {
+	font-size: 14px;
+}
+
+.pc-preload-status__progress {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+	margin: 0 0 8px;
+}
+
+.pc-preload-status__progress progress {
+	flex: 1 1 200px;
+	height: 8px;
+	max-width: 360px;
+}
+
+.pc-preload-status__label {
+	color: var(--pc-admin-muted);
+	font-size: 12px;
+	margin-top: 14px;
+}
+
+.pc-preload-status__results {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	margin: 0 0 12px;
+}
+
+.pc-preload-status__issues {
+	margin: 0 0 12px;
+}
+
+.pc-preload-status__issues summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.pc-preload-status__issues ul {
+	margin: 8px 0;
+}
+
+.pc-preload-status__issues ul ul {
+	list-style: disc;
+	margin-left: 18px;
+}
+
+.pc-preload-status__issues a {
+	word-break: break-all;
+}
+
+.pc-preload-status__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+
+.pc-preload-status .pc-preload-status__hint {
+	color: var(--pc-admin-muted);
+	font-size: 12px;
+}
+
+@media (max-width: 782px) {
+
+	.pc-preload-status__results {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

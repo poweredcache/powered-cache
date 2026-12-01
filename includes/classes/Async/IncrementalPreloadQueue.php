@@ -443,6 +443,29 @@ class IncrementalPreloadQueue {
 	}
 
 	/**
+	 * List the most recently checked URLs for each result that did not warm the cache.
+	 *
+	 * @param int $limit Maximum URLs per result.
+	 * @return array URLs keyed by result.
+	 */
+	public static function get_problem_urls( $limit = 5 ) {
+		if ( ! get_site_option( self::SCHEMA_VERSION_OPTION ) ) {
+			return [];
+		}
+		global $wpdb;
+		$cutoff = time() - self::HISTORY_DAYS * DAY_IN_SECONDS;
+		$urls   = [];
+		foreach ( [ 'failed', 'not_found', 'redirect', 'not_cacheable' ] as $result ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$found = $wpdb->get_col( $wpdb->prepare( 'SELECT url FROM %i WHERE network_id = %d AND site_id = %d AND due = 0 AND last_checked_at >= %d AND last_result = %s ORDER BY last_checked_at DESC LIMIT %d', self::table(), get_current_network_id(), get_current_blog_id(), $cutoff, $result, $limit ) );
+			if ( $found ) {
+				$urls[ $result ] = $found;
+			}
+		}
+		return $urls;
+	}
+
+	/**
 	 * Discard pending work and history for exact URLs on the current site.
 	 *
 	 * @param array $urls URLs that have been removed.

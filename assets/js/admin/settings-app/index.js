@@ -2260,160 +2260,372 @@ const PremiumComparisonModal = ({ onClose }) => (
 );
 
 /**
- * Format result counts for either a completed run or the current URL table.
- *
- * @param {object} counts Preload result counts.
- * @param {number} [counts.warmed] Warmed count.
- * @param {number} [counts.cached] Already cached count.
- * @param {number} [counts.not_cacheable] Pages that answered without creating a cache file.
- * @param {number} [counts.redirect] Redirected URLs.
- * @param {number} [counts.not_found] URLs that returned 404 or 410.
- * @param {number} [counts.failed] URLs whose request failed.
- * @param {number} [counts.skipped] URLs excluded by cache rules.
- * @returns {string} Formatted result counts.
+ * Results that did not warm the cache, in the order they are explained.
  */
-const preloadResultCounts = ({
-	warmed = 0,
-	cached = 0,
-	not_cacheable: notCacheable = 0,
-	redirect = 0,
-	not_found: notFound = 0,
-	failed = 0,
-	skipped = 0,
-}) =>
-	[
-		sprintf(
-			/* translators: 1: warmed count, 2: already cached count. */
-			__('Warmed: %1$s. Already cached: %2$s.', 'powered-cache'),
-			warmed.toLocaleString(),
-			cached.toLocaleString(),
-		),
-		notCacheable > 0 &&
-			sprintf(
-				/* translators: %s: number of pages that answered without creating a cache file. */
-				__('Not cacheable: %s.', 'powered-cache'),
-				notCacheable.toLocaleString(),
-			),
-		redirect > 0 &&
-			sprintf(
-				/* translators: %s: number of redirected URLs. */
-				__('Redirected: %s.', 'powered-cache'),
-				redirect.toLocaleString(),
-			),
-		notFound > 0 &&
-			sprintf(
-				/* translators: %s: number of URLs that returned 404 or 410. */
-				__('Not found: %s.', 'powered-cache'),
-				notFound.toLocaleString(),
-			),
-		failed > 0 &&
-			sprintf(
-				/* translators: %s: number of URLs whose request failed. */
-				__('Failed: %s.', 'powered-cache'),
-				failed.toLocaleString(),
-			),
-		skipped > 0 &&
-			sprintf(
-				/* translators: %s: number of URLs excluded by cache rules. */
-				__('Excluded: %s.', 'powered-cache'),
-				skipped.toLocaleString(),
-			),
-	]
-		.filter(Boolean)
-		.join(' ');
+const PRELOAD_ISSUES = ['failed', 'not_found', 'redirect', 'not_cacheable', 'skipped'];
 
 /**
- * Show a refreshable snapshot of full and incremental preload status.
+ * Results that full preloads skip for a week before checking again.
+ */
+const PRELOAD_BACKOFF_ISSUES = ['not_found', 'redirect', 'not_cacheable'];
+
+/**
+ * Explain one preload result in plain language.
  *
+ * @param {string} key Result key.
+ * @param {number} count Number of pages with this result.
+ * @returns {object} Title and help text.
+ */
+const preloadIssue = (key, count) => {
+	const total = count.toLocaleString();
+	switch (key) {
+		case 'failed':
+			return {
+				title: sprintf(
+					/* translators: %s: number of pages. */
+					_n(
+						'%s page could not be loaded',
+						'%s pages could not be loaded',
+						count,
+						'powered-cache',
+					),
+					total,
+				),
+				help: __(
+					'Your server returned an error or did not answer in time. These pages are tried again on the next preload.',
+					'powered-cache',
+				),
+			};
+		case 'not_found':
+			return {
+				title: sprintf(
+					/* translators: %s: number of links. */
+					_n(
+						'%s link leads to a missing page',
+						'%s links lead to missing pages',
+						count,
+						'powered-cache',
+					),
+					total,
+				),
+				help: __(
+					'These addresses show a “page not found” error. Fix or remove them in your menus, sitemap or additional URLs.',
+					'powered-cache',
+				),
+			};
+		case 'redirect':
+			return {
+				title: sprintf(
+					/* translators: %s: number of links. */
+					_n(
+						'%s link redirects to another address',
+						'%s links redirect to other addresses',
+						count,
+						'powered-cache',
+					),
+					total,
+				),
+				help: __(
+					'This is usually fine, for example for old or shortened links. Only the page they lead to can be cached.',
+					'powered-cache',
+				),
+			};
+		case 'not_cacheable':
+			return {
+				title: sprintf(
+					/* translators: %s: number of pages. */
+					_n(
+						'%s page cannot be cached',
+						'%s pages cannot be cached',
+						count,
+						'powered-cache',
+					),
+					total,
+				),
+				help: __(
+					'These pages loaded but asked not to be cached. This is normal for carts, forms and pages that change for every visitor.',
+					'powered-cache',
+				),
+			};
+		default:
+			return {
+				title: sprintf(
+					/* translators: %s: number of pages. */
+					_n(
+						'%s page is excluded in your settings',
+						'%s pages are excluded in your settings',
+						count,
+						'powered-cache',
+					),
+					total,
+				),
+				help: __(
+					'Pages that match your cache exclusions are never preloaded.',
+					'powered-cache',
+				),
+			};
+	}
+};
+
+/**
+ * Describe what preloading is doing right now.
+ *
+ * @param {object} stats Preload status from the REST API.
+ * @param {object} saved Saved settings.
+ * @returns {object} Notice tone, title and detail.
+ */
+const preloadHeadline = (stats, saved) => {
+	const full = stats.full || {};
+	const run = full.current_run || {};
+	const incremental = stats.incremental || {};
+	const waiting = full.running ? run.waiting : incremental.waiting;
+	const until = full.running ? run.next_check_label : incremental.next_check_label;
+	const waits = {
+		load: until
+			? sprintf(
+					/* translators: %s: time of day. */
+					__(
+						'Your server is busy, so preloading takes a break. It continues automatically around %s.',
+						'powered-cache',
+					),
+					until,
+				)
+			: __(
+					'Your server is busy, so preloading takes a break. It continues automatically.',
+					'powered-cache',
+				),
+		request: until
+			? sprintf(
+					/* translators: %s: time of day. */
+					__(
+						'A page did not answer in time. It is tried again around %s.',
+						'powered-cache',
+					),
+					until,
+				)
+			: __('A page did not answer in time. It is tried again shortly.', 'powered-cache'),
+		scheduler: __(
+			'Other background tasks run first. Preloading continues right after them.',
+			'powered-cache',
+		),
+		worker: __(
+			'Preloading continues the next time WordPress runs background tasks, usually within a minute.',
+			'powered-cache',
+		),
+	};
+
+	if (full.running) {
+		return {
+			tone: 'info',
+			title:
+				waiting === 'load'
+					? __('Preloading is paused for a moment', 'powered-cache')
+					: __('Preloading your pages', 'powered-cache'),
+			detail:
+				waits[waiting] ||
+				(run.discovering
+					? __(
+							'Finding your pages and preloading them as they are found.',
+							'powered-cache',
+						)
+					: __('All pages are found. Preloading the rest.', 'powered-cache')),
+		};
+	}
+	if (incremental.pending > 0) {
+		return {
+			tone: 'info',
+			title: sprintf(
+				/* translators: %s: number of pages. */
+				_n(
+					'Refreshing %s updated page',
+					'Refreshing %s updated pages',
+					incremental.pending,
+					'powered-cache',
+				),
+				incremental.pending.toLocaleString(),
+			),
+			detail:
+				waits[waiting] ||
+				__(
+					'Pages are preloaded again after they change or their cache expires.',
+					'powered-cache',
+				),
+		};
+	}
+	if (!saved.enable_page_cache) {
+		return {
+			tone: 'warning',
+			title: __('Page cache is off', 'powered-cache'),
+			detail: __(
+				'Preloading fills the page cache. Turn on page cache to use it.',
+				'powered-cache',
+			),
+		};
+	}
+	const lastRun = full.last_run || {};
+	if (lastRun.finished_label) {
+		return {
+			tone: lastRun.failed > 0 ? 'warning' : 'success',
+			title:
+				lastRun.failed > 0
+					? __('Preloading finished with some errors', 'powered-cache')
+					: __('Your pages are preloaded', 'powered-cache'),
+			detail: sprintf(
+				/* translators: %s: date and time. */
+				__('The last full preload finished on %s.', 'powered-cache'),
+				lastRun.finished_label,
+			),
+		};
+	}
+	if (!saved.enable_cache_preload) {
+		return {
+			tone: 'info',
+			title: __('Automatic preloading is off', 'powered-cache'),
+			detail: __(
+				'Turn on “Warm cache automatically” below so visitors get cached pages sooner.',
+				'powered-cache',
+			),
+		};
+	}
+	return {
+		tone: 'info',
+		title: __('No full preload yet', 'powered-cache'),
+		detail: __(
+			'Use “Preload all pages now” to fill the cache for your whole site.',
+			'powered-cache',
+		),
+	};
+};
+
+/**
+ * Explain when pages are preloaded without the user doing anything.
+ *
+ * @param {object} saved Saved settings.
+ * @param {object} full Full preload status.
+ * @returns {string} Schedule summary.
+ */
+const preloadSchedule = (saved, full) => {
+	const sentences = [];
+	if (saved.enable_cache_preload) {
+		sentences.push(__('Changed pages are preloaded again automatically.', 'powered-cache'));
+	}
+	if (saved.preload_full_mode === 'scheduled') {
+		sentences.push(
+			full?.next_run_label
+				? sprintf(
+						/* translators: %s: date and time. */
+						__('Next full preload: %s.', 'powered-cache'),
+						full.next_run_label,
+					)
+				: __('All pages are preloaded once a day.', 'powered-cache'),
+		);
+	} else if (saved.enable_cache_preload && saved.preload_full_mode !== 'manual') {
+		sentences.push(
+			__('All pages are preloaded again after the whole cache is cleared.', 'powered-cache'),
+		);
+	} else {
+		sentences.push(__('Full preloads run only when you start one.', 'powered-cache'));
+	}
+	return sentences.join(' ');
+};
+
+/**
+ * Show what preloading is doing, how it went and what needs attention.
+ *
+ * @param {object} props Component props.
+ * @param {object} props.savedSettings Saved settings.
  * @returns {Element} Preload status panel.
  */
-const PreloadStatus = () => {
+const PreloadStatus = ({ savedSettings }) => {
 	const [stats, setStats] = useState(null);
-	const [history, setHistory] = useState(null);
-	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [refresh, setRefresh] = useState(0);
 	const [rebuilding, setRebuilding] = useState(false);
 	const [notice, setNotice] = useState('');
 	const [error, setError] = useState('');
+	const {
+		enable_cache_preload: preloadEnabled,
+		enable_page_cache: pageCacheEnabled,
+		preload_full_mode: fullMode,
+		preload_schedule_time: scheduleTime,
+	} = savedSettings;
 
 	useEffect(() => {
 		let active = true;
 		let timer;
 		let loading = false;
-		const load = () => {
+		let busy = false;
+		const load = (details) => {
 			if (loading) {
 				return;
 			}
 			loading = true;
 			clearTimeout(timer);
-			apiFetch({ path: route('/settings/preload-stats?details=0') })
+			apiFetch({ path: route(`/settings/preload-stats?details=${details ? 1 : 0}`) })
 				.then((result) => {
+					loading = false;
 					if (!active) {
 						return;
 					}
-					setStats(result);
+					// Polls skip the URL history, so keep the last one until the work settles.
+					setStats((previous) =>
+						details
+							? result
+							: {
+									...result,
+									incremental: {
+										...previous?.incremental,
+										...result.incremental,
+									},
+								},
+					);
 					setError('');
-					if (result.full?.running || result.incremental?.pending > 0) {
+					const wasBusy = busy;
+					busy = !!(result.full?.running || result.incremental?.pending > 0);
+					if (busy) {
 						timer = setTimeout(() => {
 							if (!document.hidden) {
-								load();
+								load(false);
 							}
 						}, 20000);
+					} else if (wasBusy) {
+						setNotice('');
+						load(true);
 					}
 				})
 				.catch(() => {
+					loading = false;
 					if (active) {
 						setError(__('Could not load preload status.', 'powered-cache'));
 					}
 				});
 		};
 		const resume = () => {
-			if (!document.hidden) {
-				load();
+			if (!document.hidden && busy) {
+				load(false);
 			}
 		};
-		load();
+		load(true);
 		document.addEventListener('visibilitychange', resume);
 		return () => {
 			active = false;
 			clearTimeout(timer);
 			document.removeEventListener('visibilitychange', resume);
 		};
-	}, [refresh]);
-
-	useEffect(() => {
-		if (!detailsOpen) {
-			return undefined;
-		}
-		let active = true;
-		apiFetch({ path: route('/settings/preload-stats') })
-			.then((result) => {
-				if (active) {
-					setHistory(result.incremental);
-				}
-			})
-			.catch(() => {
-				if (active) {
-					setHistory(null);
-				}
-			});
-		return () => {
-			active = false;
-		};
-	}, [detailsOpen, refresh]);
+	}, [refresh, preloadEnabled, pageCacheEnabled, fullMode, scheduleTime]);
 
 	const rebuild = () => {
 		setRebuilding(true);
 		setNotice('');
 		apiFetch({ path: route('/settings/preload-rebuild'), method: 'POST' })
 			.then(() => {
-				setNotice(__('Preload list rebuild scheduled.', 'powered-cache'));
+				setNotice(
+					__('Full preload started. This status updates while it runs.', 'powered-cache'),
+				);
 				setRefresh((value) => value + 1);
 			})
 			.catch((failure) => {
 				setNotice(
-					failure.message ||
-						__('Could not schedule the preload rebuild.', 'powered-cache'),
+					failure.message || __('Could not start the full preload.', 'powered-cache'),
 				);
 			})
 			.finally(() => setRebuilding(false));
@@ -2422,133 +2634,196 @@ const PreloadStatus = () => {
 	const full = stats?.full;
 	const run = full?.current_run;
 	const lastRun = full?.last_run;
-	const pending = stats?.incremental?.pending;
-	const waitMessages = {
-		load: __('Paused due to server load', 'powered-cache'),
-		request: __('Waiting to retry a request', 'powered-cache'),
-		scheduler: __('Waiting for other scheduled work', 'powered-cache'),
-		worker: __('Waiting for the preload worker', 'powered-cache'),
+	const history = stats?.incremental;
+	let headline = {
+		tone: error ? 'warning' : 'info',
+		title: error || __('Checking preload status…', 'powered-cache'),
 	};
-	let status = __('No preload activity yet', 'powered-cache');
-	if (!stats) {
-		status = __('Loading preload status…', 'powered-cache');
-	} else if (full?.running) {
-		status =
-			waitMessages[run?.waiting] ||
-			(run?.discovering
-				? __('Finding URLs…', 'powered-cache')
-				: __('Preloading…', 'powered-cache'));
-	} else if (pending > 0) {
-		status = __('Preload queued', 'powered-cache');
-	} else if (lastRun?.finished_label) {
-		status = __('Preload completed', 'powered-cache');
-	} else if (pending === 0) {
-		status = __('Preload queue is idle', 'powered-cache');
+	if (stats) {
+		headline = preloadHeadline(stats, savedSettings);
 	}
-	const checked = run?.processed ?? (full?.running ? null : lastRun?.processed);
-	const count = full?.running ? run?.pending || run?.batch_pending : pending;
-	const retryLabel = full?.running ? run?.next_check_label : stats?.incremental?.next_check_label;
+
+	let results = null;
+	let resultsLabel = '';
+	if (full?.running) {
+		results = run?.results;
+		resultsLabel = __('This preload so far', 'powered-cache');
+	} else if (lastRun?.finished_label) {
+		results = lastRun;
+		resultsLabel = __('Last full preload', 'powered-cache');
+	} else if (typeof history?.history_days === 'number') {
+		results = history;
+		resultsLabel = sprintf(
+			/* translators: %s: number of days. */
+			_n('Last %s day', 'Last %s days', history.history_days, 'powered-cache'),
+			history.history_days.toLocaleString(),
+		);
+	}
+	const count = (key) => Number(results?.[key]) || 0;
+	const ready = count('warmed') + count('cached');
+	const skipped = PRELOAD_ISSUES.filter((key) => key !== 'failed').reduce(
+		(sum, key) => sum + count(key),
+		0,
+	);
+	const issues = PRELOAD_ISSUES.filter((key) => count(key) > 0);
+	const hasResults = ready + skipped + count('failed') > 0;
+
+	const checked = Number(run?.processed) || 0;
+	const total = run && !run.discovering ? checked + (Number(run.pending) || 0) : 0;
 
 	return (
-		<div className="pc-settings-feedback">
+		<div className="pc-settings-feedback pc-preload-status">
 			<div
-				className="components-notice is-info"
+				className={`components-notice is-${headline.tone}`}
 				role="region"
 				aria-label={__('Preload status', 'powered-cache')}
 			>
 				<div className="components-notice__content">
-					<p aria-live="polite">
-						<strong>{status}</strong>
-						{retryLabel && (
-							<>
-								{' · '}
-								{sprintf(
-									/* translators: %s: site-local time of the next eligible queue check. */
-									__('Next check after %s', 'powered-cache'),
-									retryLabel,
+					<div aria-live="polite">
+						<p className="pc-preload-status__title">
+							<strong>{headline.title}</strong>
+						</p>
+						{headline.detail && <p>{headline.detail}</p>}
+						{full?.running && checked > 0 && (
+							<div className="pc-preload-status__progress">
+								{total > 0 && (
+									<progress max={total} value={checked}>
+										{Math.round((checked / total) * 100)}%
+									</progress>
 								)}
-							</>
+								<span>
+									{total > 0
+										? sprintf(
+												/* translators: 1: pages checked, 2: pages in this preload. */
+												__('%1$s of %2$s pages checked', 'powered-cache'),
+												checked.toLocaleString(),
+												total.toLocaleString(),
+											)
+										: sprintf(
+												/* translators: %s: number of pages. */
+												_n(
+													'%s page checked so far',
+													'%s pages checked so far',
+													checked,
+													'powered-cache',
+												),
+												checked.toLocaleString(),
+											)}
+								</span>
+							</div>
 						)}
-						{typeof checked === 'number' && checked > 0 && (
-							<>
-								{' · '}
-								{sprintf(
-									/* translators: %s: number of URLs checked. */
-									_n(
-										'%s URL checked',
-										'%s URLs checked',
-										checked,
+					</div>
+					{stats && hasResults && (
+						<>
+							<p className="pc-preload-status__label">{resultsLabel}</p>
+							<div className="pc-settings-overview pc-preload-status__results">
+								<MetricCard
+									label={__('Ready for visitors', 'powered-cache')}
+									tone="good"
+									value={ready.toLocaleString()}
+									description={__(
+										'Preloaded or already cached.',
 										'powered-cache',
-									),
-									checked.toLocaleString(),
-								)}
-							</>
-						)}
-						{count > 0 && (
-							<>
-								{' · '}
-								{sprintf(
-									/* translators: %s: number of discovered URLs waiting for preload. */
-									_n('%s URL queued', '%s URLs queued', count, 'powered-cache'),
-									count.toLocaleString(),
-								)}
-							</>
-						)}
-					</p>
-					{stats && (
-						<details onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
-							<summary>{__('Details', 'powered-cache')}</summary>
-							{run?.results && <p>{preloadResultCounts(run.results)}</p>}
-							{lastRun?.finished_label && (
-								<p>
-									{sprintf(
-										/* translators: 1: date and time, 2: summary of results. */
-										__('Last full preload on %1$s. %2$s', 'powered-cache'),
-										lastRun.finished_label,
-										preloadResultCounts(lastRun),
 									)}
-								</p>
-							)}
-							{typeof history?.history_days === 'number' && (
+								/>
+								<MetricCard
+									label={__('Not preloaded', 'powered-cache')}
+									value={skipped.toLocaleString()}
+									description={
+										skipped > 0
+											? __('See the reasons below.', 'powered-cache')
+											: __('Every page could be preloaded.', 'powered-cache')
+									}
+								/>
+								<MetricCard
+									label={__('Errors', 'powered-cache')}
+									tone={count('failed') > 0 ? 'warning' : 'neutral'}
+									value={count('failed').toLocaleString()}
+									description={
+										count('failed') > 0
+											? __(
+													'Tried again on the next preload.',
+													'powered-cache',
+												)
+											: __('Every page answered.', 'powered-cache')
+									}
+								/>
+							</div>
+						</>
+					)}
+					{stats && hasResults && issues.length > 0 && (
+						<details className="pc-preload-status__issues">
+							<summary>
+								{__('Why were some pages not preloaded?', 'powered-cache')}
+							</summary>
+							<ul>
+								{issues.map((key) => {
+									const issue = preloadIssue(key, count(key));
+									const examples = history?.examples?.[key] || [];
+									return (
+										<li key={key}>
+											<strong>{issue.title}</strong>
+											<p>{issue.help}</p>
+											{examples.length > 0 && (
+												<>
+													<p>{__('Recent examples:', 'powered-cache')}</p>
+													<ul>
+														{examples.map((url) => (
+															<li key={url}>
+																<a
+																	href={url}
+																	target="_blank"
+																	rel="noopener noreferrer"
+																>
+																	{url}
+																</a>
+															</li>
+														))}
+													</ul>
+												</>
+											)}
+										</li>
+									);
+								})}
+							</ul>
+							{issues.some((key) => PRELOAD_BACKOFF_ISSUES.includes(key)) && (
 								<p>
-									{sprintf(
-										/* translators: 1: days covered, 2: summary of results. */
-										__(
-											'Recent URL results over %1$s days. %2$s',
-											'powered-cache',
-										),
-										history.history_days.toLocaleString(),
-										preloadResultCounts(history),
-									)}
-								</p>
-							)}
-							{history?.last_warmed_label && (
-								<p>
-									{sprintf(
-										/* translators: %s: date and time of the last verified cache warm. */
-										__('Last verified warm on %s.', 'powered-cache'),
-										history.last_warmed_label,
+									{__(
+										'Missing, redirecting and uncacheable pages are checked again after a week, or right away when you preload all pages.',
+										'powered-cache',
 									)}
 								</p>
 							)}
 						</details>
 					)}
-					{(notice || error) && <p role="status">{notice || error}</p>}
-					<p>
-						<Button
-							variant="secondary"
-							onClick={() => setRefresh((value) => value + 1)}
-						>
-							{__('Refresh status', 'powered-cache')}
-						</Button>{' '}
-						{stats?.can_rebuild && (
-							<Button variant="tertiary" disabled={rebuilding} onClick={rebuild}>
+					{stats && !full?.running && <p>{preloadSchedule(savedSettings, full)}</p>}
+					{(notice || (stats && error)) && <p role="status">{notice || error}</p>}
+					<p className="pc-preload-status__actions">
+						{stats?.can_rebuild && !full?.running && (
+							<Button variant="secondary" disabled={rebuilding} onClick={rebuild}>
 								{rebuilding
-									? __('Scheduling…', 'powered-cache')
-									: __('Rebuild preload list', 'powered-cache')}
+									? __('Starting…', 'powered-cache')
+									: __('Preload all pages now', 'powered-cache')}
 							</Button>
 						)}
+						<Button
+							variant="tertiary"
+							onClick={() => {
+								setNotice('');
+								setRefresh((value) => value + 1);
+							}}
+						>
+							{__('Refresh', 'powered-cache')}
+						</Button>
 					</p>
+					{stats?.can_rebuild && !full?.running && (
+						<p className="pc-preload-status__hint">
+							{__(
+								'Checks every page again, including pages skipped earlier, and preloads those that are not cached. Your current cache is kept.',
+								'powered-cache',
+							)}
+						</p>
+					)}
 				</div>
 			</div>
 		</div>
@@ -3095,7 +3370,7 @@ const SettingsApp = () => {
 	);
 	let mainSection = (
 		<>
-			{activeSection === 'preload' && <PreloadStatus />}
+			{activeSection === 'preload' && <PreloadStatus savedSettings={initialSettings} />}
 			<SettingsSection
 				fields={activeFields}
 				issuesBySetting={fieldIssuesByKey}

@@ -243,7 +243,7 @@ class FullPreload {
 	}
 
 	/**
-	 * Read saved progress and indexed counts for the active run.
+	 * Read saved progress and indexed counts for the active run, the last run and the next daily run.
 	 *
 	 * @return array
 	 */
@@ -255,6 +255,7 @@ class FullPreload {
 					'running'     => (bool) $state,
 					'current_run' => null,
 					'last_run'    => (array) get_option( self::LAST_RUN_OPTION, [] ),
+					'next_run'    => (int) wp_next_scheduled( self::DAILY_HOOK ),
 				];
 				if ( ! $state ) {
 					return $status;
