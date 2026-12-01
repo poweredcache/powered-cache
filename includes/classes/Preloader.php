@@ -242,7 +242,7 @@ class Preloader {
 	}
 
 	/**
-	 * Apply the full-list preload filter, including WPML language selection.
+	 * Filter one batch of URLs discovered by a full preload, including WPML language selection.
 	 *
 	 * @param array  $preload_urls URLs discovered for this site.
 	 * @param string $language Selected language.
@@ -250,19 +250,61 @@ class Preloader {
 	 */
 	public function filter_preload_urls( array $preload_urls, $language = '' ) {
 		/**
-		 * Filters preload urls before sending to queue.
+		 * Filters each batch of URLs discovered by a full preload before it is queued.
 		 *
-		 * Since 4.1 the full preload calls this once for each discovered batch.
+		 * @hook   powered_cache_full_preload_urls
+		 *
+		 * @param  {array}  $preload_urls Discovered URLs.
+		 * @param  {string} $language Selected manual preload language, or empty for the default selection.
+		 *
+		 * @return {array} New value.
+		 * @since  4.1
+		 */
+		return (array) apply_filters( 'powered_cache_full_preload_urls', $preload_urls, $language );
+	}
+
+	/**
+	 * Check whether the site filters the complete preload list, which keeps the 4.0 list.
+	 *
+	 * @return bool
+	 */
+	public static function has_full_list_filter() {
+		return false !== has_filter( 'populate_preload_queue_urls' );
+	}
+
+	/**
+	 * Build the 4.0 preload list of the homepage, posts and archives, and filter it once.
+	 *
+	 * @param array  $settings Cache settings.
+	 * @param string $language Selected language.
+	 * @return array
+	 */
+	public function prepare_full_list( array $settings, $language = '' ) {
+		$urls = ! empty( $settings['preload_homepage'] ) ? $this->prepare_preload_home_urls() : [];
+		if ( ! empty( $settings['preload_public_posts'] ) ) {
+			$urls = array_merge( $urls, $this->prepare_public_posts_urls() );
+		}
+		if ( ! empty( $settings['preload_public_tax'] ) ) {
+			foreach ( $this->get_preload_taxonomies() as $taxonomy ) {
+				$urls = array_merge( $urls, array_values( $this->prepare_preload_taxonomy_urls( $taxonomy ) ) );
+			}
+		}
+
+		/**
+		 * Filters the complete list of homepage, post and archive URLs once per full preload.
+		 *
+		 * A callback keeps the 4.0 discovery limits so the list fits in one request.
+		 * Use powered_cache_full_preload_urls to filter batches without those limits.
 		 *
 		 * @hook   populate_preload_queue_urls
 		 *
-		 * @param  {array} $preload_urls The list of preload urls
+		 * @param  {array}  $preload_urls The list of preload urls
 		 * @param  {string} $language Selected manual preload language, or empty for the default selection.
 		 *
 		 * @return {array} New value.
 		 * @since  2.4
 		 */
-		return apply_filters( 'populate_preload_queue_urls', $preload_urls, $language );
+		return (array) apply_filters( 'populate_preload_queue_urls', $urls, $language );
 	}
 
 	/**

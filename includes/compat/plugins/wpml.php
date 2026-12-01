@@ -22,7 +22,7 @@ if ( class_exists( '\SitePress' ) ) {
 	add_action( 'admin_bar_menu', __NAMESPACE__ . '\\admin_bar_purge_cache_menu' );
 	add_action( 'admin_bar_menu', __NAMESPACE__ . '\\admin_bar_preload_cache_menu' );
 	add_action( 'admin_post_powered_cache_purge_page_cache_for_lang', __NAMESPACE__ . '\\purge_page_cache' );
-	add_filter( 'populate_preload_queue_urls', __NAMESPACE__ . '\\add_language_urls_to_queue', 10, 2 );
+	add_filter( 'powered_cache_full_preload_urls', __NAMESPACE__ . '\\add_language_urls_to_queue', 10, 2 );
 	add_filter( 'powered_cache_post_related_urls', __NAMESPACE__ . '\\add_post_language_urls', 10, 2 );
 	add_action( 'wpml_after_save_post', __NAMESPACE__ . '\\purge_translated_post' );
 	add_action( 'wpml_pro_translation_completed', __NAMESPACE__ . '\\purge_translated_post' );

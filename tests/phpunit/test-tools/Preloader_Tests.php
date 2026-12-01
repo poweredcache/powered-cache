@@ -140,6 +140,35 @@ class Preloader_Tests extends TestCase {
 	}
 
 	/**
+	 * The complete 4.0 list reaches populate_preload_queue_urls in one call, so a callback can replace it.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_full_list_is_filtered_once() {
+		$preloader = \Mockery::mock( Preloader::class )->makePartial();
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturn( [ 'https://example.test/' ] );
+		$preloader->shouldReceive( 'prepare_public_posts_urls' )->once()->andReturn( [ 'https://example.test/a/', 'https://example.test/b/' ] );
+		$preloader->shouldReceive( 'get_preload_taxonomies' )->once()->andReturn( [ 'category' => 'category' ] );
+		$preloader->shouldReceive( 'prepare_preload_taxonomy_urls' )->once()->with( 'category' )->andReturn( [ 'https://example.test/category/news/' ] );
+		\WP_Mock::onFilter( 'populate_preload_queue_urls' )
+			->with( [ 'https://example.test/', 'https://example.test/a/', 'https://example.test/b/', 'https://example.test/category/news/' ], 'de' )
+			->reply( [ 'https://example.test/' ] );
+
+		$this->assertSame(
+			[ 'https://example.test/' ],
+			$preloader->prepare_full_list(
+				[
+					'preload_homepage'     => true,
+					'preload_public_posts' => true,
+					'preload_public_tax'   => true,
+				],
+				'de'
+			)
+		);
+	}
+
+	/**
 	 * The admin request queues preparation and redirects without discovering any URLs.
 	 *
 	 * @runInSeparateProcess

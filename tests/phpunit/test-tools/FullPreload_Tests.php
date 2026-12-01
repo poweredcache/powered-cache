@@ -101,8 +101,9 @@ class FullPreload_Tests extends TestCase {
 	 *
 	 * @param array                $settings Cache settings.
 	 * @param \Mockery\MockInterface $preloader Preloader double.
+	 * @param array                $filters Hooks that have callbacks.
 	 */
-	private function harness( array $settings, $preloader ) {
+	private function harness( array $settings, $preloader, array $filters = [] ) {
 		$wpdb = \Mockery::mock();
 		$wpdb->dbname  = 'test';
 		$wpdb->options = 'wp_options';
@@ -118,7 +119,14 @@ class FullPreload_Tests extends TestCase {
 		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
 		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'run-1' ] );
-		\WP_Mock::userFunction( 'has_filter', [ 'return' => false ] );
+		\WP_Mock::userFunction(
+			'has_filter',
+			[
+				'return' => static function ( $hook ) use ( $filters ) {
+					return in_array( $hook, $filters, true ) ? 10 : false;
+				},
+			]
+		);
 		\WP_Mock::userFunction(
 			'PoweredCache\Async\microtime',
 			[
@@ -353,6 +361,30 @@ class FullPreload_Tests extends TestCase {
 			$this->options['powered_cache_full_preload_last_run']
 		);
 		$this->assertFalse( $this->recovery );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * A callback on the complete list receives the 4.0 list once, and batch callbacks still run.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_full_list_filter_keeps_the_4_0_list() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_full_list' )->once()->with( $this->settings(), '' )->andReturn( [ 'https://example.test/', 'https://example.test/post-1/' ] );
+		$preloader->shouldNotReceive( 'prepare_preload_home_urls', 'prepare_recent_public_posts_page', 'get_preload_taxonomies' );
+		$preloader->shouldReceive( 'filter_preload_urls' )->once()->andReturnUsing(
+			static function ( $urls ) {
+				return array_merge( $urls, [ 'https://example.test/de/' ] );
+			}
+		);
+		$this->harness( $this->settings(), $preloader, [ 'populate_preload_queue_urls' ] );
+
+		$this->assertTrue( FullPreload::start() );
+		$this->run_actions();
+
+		$this->assertSame( [ [ 'https://example.test/', 'https://example.test/post-1/', 'https://example.test/de/' ] ], $this->batches );
 		$this->assertConditionsMet();
 	}
 

@@ -517,7 +517,13 @@ class FullPreload {
 
 		switch ( $state['phase'] ) {
 			case 'home':
-				$found = ! empty( $settings['preload_homepage'] ) ? $preloader->prepare_preload_home_urls() : [];
+				// A callback on the complete list keeps the 4.0 list, filtered once.
+				$state['listed'] = Preloader::has_full_list_filter();
+				if ( $state['listed'] ) {
+					$found = $preloader->prepare_full_list( $settings, $state['language'] );
+				} else {
+					$found = ! empty( $settings['preload_homepage'] ) ? $preloader->prepare_preload_home_urls() : [];
+				}
 				if ( ! empty( $settings['preload_additional_urls'] ) ) {
 					$found = array_merge( $found, Preloader::parse_additional_urls( $settings['preload_additional_urls'] ) );
 				}
@@ -543,7 +549,7 @@ class FullPreload {
 				$state['phase']    = 'posts';
 				break;
 			case 'posts':
-				if ( ! empty( $settings['preload_public_posts'] ) ) {
+				if ( ! empty( $settings['preload_public_posts'] ) && ! $state['listed'] ) {
 					list( $found, $state['post_date'] ) = $preloader->prepare_recent_public_posts_page( $state['offset'], self::CHUNK_SIZE, $state['post_id'], $state['post_date'], true );
 					if ( $found ) {
 						$state['post_id'] = array_key_last( $found );
@@ -553,7 +559,7 @@ class FullPreload {
 				if ( count( $found ) < self::CHUNK_SIZE ) {
 					$state['phase']  = 'terms';
 					$state['offset'] = 0;
-					$state['terms']  = ! empty( $settings['preload_public_tax'] ) ? $preloader->get_preload_taxonomies() : [];
+					$state['terms']  = ! empty( $settings['preload_public_tax'] ) && ! $state['listed'] ? $preloader->get_preload_taxonomies() : [];
 				}
 				break;
 			case 'terms':
@@ -688,6 +694,7 @@ class FullPreload {
 			'processed'  => 0,
 			'results'    => self::EMPTY_RESULTS,
 			'retry_all'  => false,
+			'listed'     => false,
 			'settings'   => [],
 		];
 	}
