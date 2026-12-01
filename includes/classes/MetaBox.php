@@ -77,15 +77,18 @@ class MetaBox {
 
 		unset( $public_posts_types['attachment'] );
 
-		return (array) $public_posts_types;
+		// Page and asset options have no effect on types without front-end pages.
+		return array_filter( (array) $public_posts_types, 'is_post_type_viewable' );
 	}
 
 	/**
 	 * Add metabox
+	 *
+	 * @param string $post_type Post type of the edited post.
 	 */
-	public function add_meta_boxes() {
+	public function add_meta_boxes( $post_type = '' ) {
 
-		if ( ! current_user_can( 'edit_others_posts' ) ) {
+		if ( ! current_user_can( 'edit_others_posts' ) || ! in_array( $post_type, self::get_available_post_types(), true ) ) {
 			return;
 		}
 
