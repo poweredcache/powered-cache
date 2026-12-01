@@ -726,4 +726,44 @@ class Preloader_Tests extends TestCase {
 			)
 		);
 	}
+
+	/**
+	 * Each speed maps to a pause between requests, and Custom uses the saved seconds.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider request_intervals
+	 *
+	 * @param array $settings Cache settings.
+	 * @param float $expected Expected pause in seconds.
+	 */
+	public function test_request_interval_follows_the_speed( array $settings, $expected ) {
+		\WP_Mock::userFunction(
+			'absint',
+			[
+				'return' => static function ( $value ) {
+					return abs( (int) $value );
+				},
+			]
+		);
+
+		$this->assertEquals( $expected, Preloader::request_interval( $settings ) );
+	}
+
+	/**
+	 * Speeds and their pause in seconds.
+	 *
+	 * @return array
+	 */
+	public function request_intervals() {
+		return [
+			'default'         => [ [], 0.5 ],
+			'gentle'          => [ [ 'preload_speed' => 'gentle' ], 2.0 ],
+			'fast'            => [ [ 'preload_speed' => 'fast' ], 0.0 ],
+			'custom'          => [ [ 'preload_speed' => 'custom', 'preload_request_interval' => 10 ], 10.0 ],
+			'custom, unset'   => [ [ 'preload_speed' => 'custom' ], 2.0 ],
+			'unknown speed'   => [ [ 'preload_speed' => 'turbo' ], 0.5 ],
+			'ignored seconds' => [ [ 'preload_speed' => 'fast', 'preload_request_interval' => 10 ], 0.0 ],
+		];
+	}
 }

@@ -469,6 +469,9 @@ function sanitize_options( $options ) {
 	if ( isset( $options['preload_speed'] ) && is_string( $options['preload_speed'] ) ) {
 		$sanitized_options['preload_speed'] = sanitize_key( $options['preload_speed'] );
 	}
+	if ( isset( $options['preload_request_interval'] ) ) {
+		$sanitized_options['preload_request_interval'] = absint( $options['preload_request_interval'] );
+	}
 	if ( isset( $options['preload_additional_urls'] ) && is_string( $options['preload_additional_urls'] ) ) {
 		$sanitized_options['preload_additional_urls'] = trim( wp_strip_all_tags( $options['preload_additional_urls'] ) );
 	}

@@ -1074,7 +1074,8 @@ class Preloader {
 			'fast'     => 0,
 		];
 		$speed     = $settings['preload_speed'] ?? 'balanced';
-		return self::get_request_interval( $intervals[ $speed ] ?? $intervals['balanced'] ) / 1000000;
+		$delay     = 'custom' === $speed ? absint( $settings['preload_request_interval'] ?? 2 ) * 1000000 : ( $intervals[ $speed ] ?? $intervals['balanced'] );
+		return self::get_request_interval( $delay ) / 1000000;
 	}
 
 	/**

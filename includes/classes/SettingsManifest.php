@@ -721,12 +721,25 @@ class SettingsManifest {
 			),
 			'preload_speed'                  => array(
 				'label'       => 'Preload Speed',
-				'description' => 'Preload sends one request at a time and slows down automatically when pages respond slowly or server load is high. Gentle waits 2 seconds between requests, Balanced 0.5 seconds, and Fast does not wait.',
+				'description' => 'Preload sends one request at a time and slows down automatically when pages respond slowly or server load is high. Gentle waits 2 seconds between requests, Balanced 0.5 seconds, and Fast does not wait. Choose Custom to set your own wait.',
 				'group'       => 'Preload',
 				'options'     => array(
 					'gentle'   => 'Gentle',
 					'balanced' => 'Balanced',
 					'fast'     => 'Fast',
+					'custom'   => 'Custom',
+				),
+			),
+			'preload_request_interval'       => array(
+				'label'        => 'Seconds Between Requests',
+				'description'  => 'Wait this many seconds after each preload request. Use a higher number if your hosting plan limits server resources.',
+				'group'        => 'Preload',
+				'min'          => 1,
+				'visible_when' => array(
+					array(
+						'key'   => 'preload_speed',
+						'value' => 'custom',
+					),
 				),
 			),
 			'preload_sitemap'                => array(
