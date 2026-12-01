@@ -288,19 +288,25 @@ class FullPreload_Tests extends TestCase {
 	/**
 	 * Preloader double that discovers a homepage, 60 posts and one term.
 	 *
+	 * @param bool $uncapped Whether discovery goes past the 4.0 limits.
 	 * @return \Mockery\MockInterface
 	 */
-	private function preloader() {
+	private function preloader( $uncapped = false ) {
 		$posts = [];
 		for ( $id = 60; $id > 0; --$id ) {
 			$posts[ $id ] = 'https://example.test/post-' . $id . '/';
 		}
 		$preloader = \Mockery::mock( Preloader::class );
 		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturn( [ 'https://example.test/' ] );
-		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 0, 50, 0, '', true )->andReturn( [ array_slice( $posts, 0, 50, true ), '2026-01-11 00:00:00' ] );
-		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 50, 50, 11, '2026-01-11 00:00:00', true )->andReturn( [ array_slice( $posts, 50, null, true ), '2026-01-01 00:00:00' ] );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 0, 50, 0, '', $uncapped )->andReturn( [ array_slice( $posts, 0, 50, true ), '2026-01-11 00:00:00' ] );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->with( 50, 50, 11, '2026-01-11 00:00:00', $uncapped )->andReturn( [ array_slice( $posts, 50, null, true ), '2026-01-01 00:00:00' ] );
 		$preloader->shouldReceive( 'get_preload_taxonomies' )->once()->andReturn( [ 'category' ] );
-		$preloader->shouldReceive( 'prepare_preload_taxonomy_page' )->once()->with( 'category', 50, 0 )->andReturn( [ 7 => 'https://example.test/category/news/' ] );
+		if ( $uncapped ) {
+			$preloader->shouldReceive( 'prepare_preload_taxonomy_page' )->once()->with( 'category', 50, 0 )->andReturn( [ 7 => 'https://example.test/category/news/' ] );
+		} else {
+			// Automatic runs keep the 4.0 term query, limited to 100 terms per taxonomy.
+			$preloader->shouldReceive( 'prepare_preload_taxonomy_urls' )->once()->with( 'category', 0, 50 )->andReturn( [ 'https://example.test/category/news/' ] );
+		}
 		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
 			static function ( $urls ) {
 				// Simulate a language integration that adds one translation per URL.
@@ -361,6 +367,23 @@ class FullPreload_Tests extends TestCase {
 			$this->options['powered_cache_full_preload_last_run']
 		);
 		$this->assertFalse( $this->recovery );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * Only a rebuild goes past the 4.0 limits of 1,000 posts and 100 terms per taxonomy.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_rebuild_discovers_past_the_4_0_limits() {
+		$this->harness( $this->settings(), $this->preloader( true ) );
+
+		$this->assertTrue( FullPreload::start( '', false, true ) );
+		$this->run_actions();
+
+		$this->assertCount( 4, $this->batches );
+		$this->assertSame( 124, $this->options['powered_cache_full_preload_last_run']['processed'] );
 		$this->assertConditionsMet();
 	}
 

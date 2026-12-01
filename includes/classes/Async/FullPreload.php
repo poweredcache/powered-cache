@@ -73,6 +73,8 @@ class FullPreload {
 							$state = self::new_state( $language, $automatic );
 							// A rebuild requested by the user also retries URLs in result backoff.
 							$state['retry_all'] = $rebuild;
+							// Only a rebuild goes past the 4.0 limits of 1,000 posts and 100 terms per taxonomy.
+							$state['uncapped'] = $rebuild;
 							$state['settings']  = $rebuild ? $overrides : [];
 							self::$created      = $state['id'];
 							if ( ! update_option( self::STATE_OPTION, $state, false ) ) {
@@ -550,7 +552,7 @@ class FullPreload {
 				break;
 			case 'posts':
 				if ( ! empty( $settings['preload_public_posts'] ) && ! $state['listed'] ) {
-					list( $found, $state['post_date'] ) = $preloader->prepare_recent_public_posts_page( $state['offset'], self::CHUNK_SIZE, $state['post_id'], $state['post_date'], true );
+					list( $found, $state['post_date'] ) = $preloader->prepare_recent_public_posts_page( $state['offset'], self::CHUNK_SIZE, $state['post_id'], $state['post_date'], $state['uncapped'] );
 					if ( $found ) {
 						$state['post_id'] = array_key_last( $found );
 					}
@@ -572,7 +574,8 @@ class FullPreload {
 					break;
 				}
 				$tax = reset( $state['terms'] );
-				if ( ! has_filter( 'powered_cache_preload_term_limit' ) && ! has_filter( 'powered_cache_preload_tax_term_args' ) && ! has_filter( 'powered_cache_preload_public_taxonomies_offset' ) ) {
+				// Only full rebuilds go past the 4.0 limit of 100 terms per taxonomy, unless term filters are set.
+				if ( $state['uncapped'] && ! has_filter( 'powered_cache_preload_term_limit' ) && ! has_filter( 'powered_cache_preload_tax_term_args' ) && ! has_filter( 'powered_cache_preload_public_taxonomies_offset' ) ) {
 					$found = $preloader->prepare_preload_taxonomy_page( $tax, self::CHUNK_SIZE, $state['term_id'] );
 					if ( $found ) {
 						$state['term_id'] = array_key_last( $found );
@@ -694,6 +697,7 @@ class FullPreload {
 			'processed'  => 0,
 			'results'    => self::EMPTY_RESULTS,
 			'retry_all'  => false,
+			'uncapped'   => false,
 			'listed'     => false,
 			'settings'   => [],
 		];
