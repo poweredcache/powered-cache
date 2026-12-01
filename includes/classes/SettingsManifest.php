@@ -777,13 +777,13 @@ class SettingsManifest {
 			'prefetch_links'                 => array(
 				'label'               => 'Instant Navigation',
 				'control_label'       => 'Load pages before visitors click',
-				'description'         => 'Start loading a link when a visitor hovers or touches it, so the next page opens almost instantly. On WordPress 6.8 and later this uses the Speculation Rules API and skips logged-in users, links with query strings, pages excluded from caching, and cart, checkout, and account pages.',
+				'description'         => 'Start loading a link when a visitor hovers or touches it, so the next page opens almost instantly. On WordPress 6.8 and later this uses the Speculation Rules API and skips logged-in users, links with query strings, pages excluded from caching, and cart, checkout, and account pages. Cache exclusions apply when written as paths, * wildcards, or simple regular expressions.',
 				'group'               => 'Critical resources',
 				'upgrade_description' => 'Premium can load likely next pages before visitors click so navigation feels instant.',
 			),
 			'prefetch_links_mode'            => array(
 				'label'       => 'Instant Navigation Mode',
-				'description' => 'Prefetch downloads the next page. Prerender also renders it in the background, which is faster but runs its scripts, such as analytics, before the visitor arrives. Prerender needs WordPress 6.8 or later.',
+				'description' => 'Prefetch downloads the next page. Prerender also renders it in the background, which is faster but runs its scripts, such as analytics, before the visitor arrives. Prerender needs WordPress 6.8 or later, and uses Prefetch when a cache exclusion is a regular expression that cannot be applied to links.',
 				'group'       => 'Critical resources',
 				'options'     => array(
 					'prefetch'  => 'Prefetch',
