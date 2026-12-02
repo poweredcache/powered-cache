@@ -133,7 +133,7 @@ function maybe_display_advanced_cache_notices() {
 
 	if ( ! $settings['enable_page_cache'] ) {
 
-		$settings_page = POWERED_CACHE_IS_NETWORK ? network_admin_url( 'admin.php?page=powered-cache#basic-options' ) : admin_url( 'admin.php?page=powered-cache#basic-options' );
+		$settings_page = POWERED_CACHE_IS_NETWORK ? network_admin_url( 'admin.php?page=powered-cache&section=cache' ) : admin_url( 'admin.php?page=powered-cache&section=cache' );
 
 		/* translators: %s: Powered Cache settings page URL */
 		$message = sprintf( __( '<strong>Powered Cache:</strong> Page caching needs to be activated in order to speed up your website. Please activate it on <a href="%s">settings page</a>', 'powered-cache' ), esc_url( $settings_page ) );
