@@ -741,4 +741,65 @@ class FullPreload_Tests extends TestCase {
 		);
 		$this->assertConditionsMet();
 	}
+
+	/**
+	 * A network-wide run reads each sitemap in the site it belongs to, and unmatched sitemaps in the main site.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_network_run_reads_each_site_its_own_sitemaps() {
+		$main     = 'https://example.test/sitemap_index.xml';
+		$sub      = 'https://shop.example.test/wp-sitemap.xml';
+		$folder   = 'https://example.test/blog/wp-sitemap.xml';
+		$external = 'https://cdn.other.test/sitemap.xml';
+		$owners   = [
+			'example.test/sitemap_index.xml'  => 1,
+			'shop.example.test/wp-sitemap.xml' => 2,
+			'example.test/blog/wp-sitemap.xml' => 3,
+		];
+		$sitemaps = [ $main, $sub, $folder, $external, $sub ];
+
+		\WP_Mock::userFunction( 'is_multisite', [ 'return' => true ] );
+		\WP_Mock::userFunction( 'get_main_site_id', [ 'return' => 1 ] );
+		\WP_Mock::userFunction(
+			'wp_parse_url',
+			[
+				'return' => static function ( $url ) {
+					return parse_url( $url ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url
+				},
+			]
+		);
+		\WP_Mock::userFunction(
+			'get_site_by_path',
+			[
+				'return' => static function ( $domain, $path ) use ( $owners ) {
+					$key = $domain . $path;
+					return isset( $owners[ $key ] ) ? (object) [ 'blog_id' => $owners[ $key ] ] : false;
+				},
+			]
+		);
+		$site_id = 1;
+		\WP_Mock::userFunction(
+			'get_current_blog_id',
+			[
+				'return' => static function () use ( &$site_id ) {
+					return $site_id;
+				},
+			]
+		);
+		$method = new \ReflectionMethod( FullPreload::class, 'site_sitemaps' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$method->setAccessible( true );
+		}
+
+		$this->assertSame( [ $main, $sub, $folder, $external ], $method->invoke( null, $sitemaps, false ) );
+		$this->assertSame( [ $main, $external ], $method->invoke( null, $sitemaps, true ) );
+		$site_id = 2;
+		$this->assertSame( [ $sub ], $method->invoke( null, $sitemaps, true ) );
+		$site_id = 3;
+		$this->assertSame( [ $folder ], $method->invoke( null, $sitemaps, true ) );
+		$site_id = 4;
+		$this->assertSame( [], $method->invoke( null, $sitemaps, true ) );
+	}
 }

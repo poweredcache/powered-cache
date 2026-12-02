@@ -543,7 +543,7 @@ class FullPreload {
 	 *
 	 * @param array $state Run state.
 	 * @param array $settings Current settings.
-	 * @param bool  $include_sitemaps Whether to read this request's site's sitemaps.
+	 * @param bool  $include_sitemaps Whether this is the request's own site, where Premium versions before 4.1 queue sitemaps.
 	 * @return array Updated state and discovered URLs.
 	 */
 	private static function discover( array $state, array $settings, $include_sitemaps ) {
@@ -572,8 +572,8 @@ class FullPreload {
 				 * @return {array} New value.
 				 * @since  4.1
 				 */
-				$state['sitemaps'] = $include_sitemaps && ! empty( $settings['enable_sitemap_preload'] )
-					? array_values( array_unique( apply_filters( 'powered_cache_full_preload_sitemaps', [] ) ) ) : [];
+				$state['sitemaps'] = ! empty( $settings['enable_sitemap_preload'] )
+					? self::site_sitemaps( apply_filters( 'powered_cache_full_preload_sitemaps', [] ), POWERED_CACHE_IS_NETWORK ) : [];
 				$state['phase']    = 'sitemap';
 				break;
 			case 'sitemap':
@@ -744,6 +744,41 @@ class FullPreload {
 	 */
 	private static function unique_urls( array $urls ) {
 		return array_values( array_unique( array_filter( $urls, 'is_string' ) ) );
+	}
+
+	/**
+	 * Keep the sitemaps that belong to the current site.
+	 *
+	 * Network-wide settings share one sitemap list, so each site reads only its own sitemaps.
+	 * A sitemap that matches no site stays with the main site.
+	 *
+	 * @param array $sitemaps Sitemap URLs.
+	 * @param bool  $network Whether the network-wide run visits every site.
+	 * @return array
+	 */
+	private static function site_sitemaps( array $sitemaps, $network ) {
+		$sitemaps = self::unique_urls( $sitemaps );
+		if ( ! $network || ! is_multisite() ) {
+			return $sitemaps;
+		}
+
+		$site_id = (int) get_current_blog_id();
+		$main_id = (int) get_main_site_id();
+
+		return array_values(
+			array_filter(
+				$sitemaps,
+				static function ( $sitemap ) use ( $site_id, $main_id ) {
+					$parts = wp_parse_url( $sitemap );
+					$site  = empty( $parts['host'] ) ? false : get_site_by_path(
+						strtolower( $parts['host'] ) . ( isset( $parts['port'] ) ? ':' . $parts['port'] : '' ),
+						$parts['path'] ?? '/'
+					);
+
+					return ( $site ? (int) $site->blog_id : $main_id ) === $site_id;
+				}
+			)
+		);
 	}
 
 	/**
