@@ -6,7 +6,7 @@ Powered Cache
 The most powerful caching and performance suite for WordPress. Easily Improve PageSpeed & Web Vitals Score.
 
 __Plugin Website__: [poweredcache.com](https://poweredcache.com)  
-__Docs__: [docs.poweredcache.com](https://docs.poweredcache.com)    
+__Docs__: [poweredcache.com/docs](https://poweredcache.com/docs/)    
 __Developer Docs__: [https://poweredcache.github.io/docs/](https://poweredcache.github.io/docs/)
 
 ### Features
@@ -17,9 +17,9 @@ __Developer Docs__: [https://poweredcache.github.io/docs/](https://poweredcache.
 
 - __Object Caching__: Speedup dynamic pageviews. It supports Redis, Memcached, Memcache and APCu.
 
-- __Page Cache Rule Management__: Need advanced caching configurations? Got it covered under advanced options. [Details](https://docs.poweredcache.com/advanced-options/)
+- __Page Cache Rule Management__: Need advanced caching configurations? Got it covered under advanced options. [Details](https://poweredcache.com/docs/advanced-cache-rules/)
 
-- __File Optimization__: Easily minify and combine CSS, JS files. Eliminate render-blocking resource problems easily. [And more](https://docs.poweredcache.com/category/file-optimization/)
+- __File Optimization__: Easily minify and combine CSS, JS files. Eliminate render-blocking resource problems easily. [And more](https://poweredcache.com/docs-category/file-optimization/)
 
 - __Database Optimization__: Keep redundant data away from your database.
 
@@ -92,7 +92,7 @@ By upgrading to Powered Cache Premium you also get access to one-on-one help fro
 Bug reports and pull requests are welcome on [Github](https://github.com/poweredcache/powered-cache). Some of our features are premium only, please consider before sending PR.
 
 ## Documentation
-__Documentation site__: [https://docs.poweredcache.com/](https://docs.poweredcache.com/)
+__Documentation site__: [https://poweredcache.com/docs/](https://poweredcache.com/docs/)
 __Developer Docs :__ [https://poweredcache.github.io/docs/](https://poweredcache.github.io/docs/)  (***Hook reference***)
 
 

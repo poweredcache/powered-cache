@@ -25,9 +25,9 @@ __Page Caching__: Accelerate page loads, trusted by top-tier websites.
 
 __Object Caching__: Speed up dynamic pageviews. It supports Redis, Memcached, Memcache, and APCu.
 
-__Page Cache Rule Management__: Need advanced caching configurations? Got it covered under advanced options. [Details](https://docs.poweredcache.com/advanced-options/)
+__Page Cache Rule Management__: Need advanced caching configurations? Got it covered under advanced options. [Details](https://poweredcache.com/docs/advanced-cache-rules/)
 
-__File Optimization__: Easily minify and combine CSS, JS files. Eliminate render-blocking resource problems easily. [And more](https://docs.poweredcache.com/category/file-optimization/)
+__File Optimization__: Easily minify and combine CSS, JS files. Eliminate render-blocking resource problems easily. [And more](https://poweredcache.com/docs-category/file-optimization/)
 
 __Database Optimization__: Keep redundant data away from your database.
 
@@ -94,7 +94,7 @@ Bug reports and pull requests are welcome on [Github](https://github.com/powered
 
 = Documentation =
 
-__Documentation site__: [https://docs.poweredcache.com/](https://docs.poweredcache.com/)
+__Documentation site__: [https://poweredcache.com/docs/](https://poweredcache.com/docs/)
 
 __Developer Docs__: [https://poweredcache.github.io/docs/](https://poweredcache.github.io/docs/)  (***Hook reference***)
 
@@ -133,7 +133,7 @@ We support mobile devices and user agents, if your template is not responsive yo
 You can buy from [poweredcache.com](https://poweredcache.com/)
 
 = Is it compatible with Cloudflare? =
-Yes, you just need to enable Cloudflare extension. [Learn More](https://docs.poweredcache.com/cloudflare/)
+Yes, you just need to enable Cloudflare extension. [Learn More](https://poweredcache.com/docs/cloudflare-integration/)
 
 = Is it compatible with Jetpack? =
 Yes, we don't get any problems with Jetpack.
