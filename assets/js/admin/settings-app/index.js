@@ -338,7 +338,7 @@ const fieldDocsUrl = (field) => {
 		return '';
 	}
 
-	const fallbackBase = 'https://docs.poweredcache.com/';
+	const fallbackBase = 'https://poweredcache.com/docs/';
 
 	try {
 		const docsUrl = new URL(appConfig.docsUrl || fallbackBase, fallbackBase);

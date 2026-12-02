@@ -1240,7 +1240,7 @@ function is_dir_empty( $dir ) {
  * @return string final URL
  */
 function get_doc_url( $path = null, $fragment = '' ) {
-	$doc_site       = 'https://docs.poweredcache.com/';
+	$doc_site       = 'https://poweredcache.com/docs/';
 	$utm_parameters = '?utm_source=wp_admin&utm_medium=plugin&utm_campaign=settings_page';
 
 	if ( ! empty( $path ) ) {
