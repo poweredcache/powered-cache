@@ -574,7 +574,7 @@ class Htaccess {
 	 *         https://example.com/wp-content/plugins/powered-cache/includes/file-optimizer.php??
 	 *         to
 	 *         https://example.com/_static/??
-	 * @see    https://docs.poweredcache.com/rewrite-file-optimizer/
+	 * @see    https://poweredcache.com/docs/file-optimizer-rewrite-rules/
 	 */
 	public function file_optimizer_rewrite_rules() {
 		if ( ! $this->settings['rewrite_file_optimizer'] ) {

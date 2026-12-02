@@ -90,7 +90,7 @@ class SettingsManifest_Tests extends TestCase {
 		$this->assertSame( 'textarea', $fields['critical_css_fallback']['control'] );
 		$this->assertSame( 'Set how long cached pages stay fresh.', $fields['cache_timeout']['description'] );
 		$this->assertSame( 'Create separate cache variants when these cookies are present.', $fields['vary_cookies']['description'] );
-		$this->assertSame( '/advanced-options/', $fields['vary_cookies']['docs_path'] );
+		$this->assertSame( 'advanced-cache-rules', $fields['vary_cookies']['docs_path'] );
 		$this->assertSame( 'vary-cookies', $fields['vary_cookies']['docs_fragment'] );
 		$this->assertSame( 'Cache exclusions', $fields['rejected_user_agents']['group'] );
 		$this->assertSame( 'Heartbeat', $fields['heartbeat_dashboard_status']['group'] );
@@ -160,9 +160,10 @@ class SettingsManifest_Tests extends TestCase {
 		$this->assertSame( 'self-host-google-fonts', $fields['self_host_google_fonts']['docs_path'] );
 		$this->assertSame( 'remove-unused-css', $fields['remove_unused_css']['docs_path'] );
 		$this->assertSame( 'cdn-integration', $fields['cdn_hostname']['docs_path'] );
-		$this->assertSame( 'prefetch-dns', $fields['prefetch_dns']['docs_path'] );
-		$this->assertSame( 'preconnect-resources', $fields['preconnect_resource']['docs_path'] );
-		$this->assertSame( 'preload-fonts', $fields['preload_fonts']['docs_path'] );
+		$this->assertSame( 'resource-hints', $fields['prefetch_dns']['docs_path'] );
+		$this->assertSame( 'dns-prefetch', $fields['prefetch_dns']['docs_fragment'] );
+		$this->assertSame( 'resource-hints', $fields['preconnect_resource']['docs_path'] );
+		$this->assertSame( 'resource-hints', $fields['preload_fonts']['docs_path'] );
 		$this->assertStringContainsString( '.woff2', $fields['preload_fonts']['placeholder'] );
 		$this->assertSame( 'https://dash.cloudflare.com/profile/api-tokens', $fields['cloudflare_api_token']['docs_url'] );
 		$this->assertTrue( $fields['cloudflare_api_token']['sensitive'] );
@@ -245,5 +246,66 @@ class SettingsManifest_Tests extends TestCase {
 		$this->assertArrayNotHasKey( 'ssl_cache', $fields );
 		$this->assertArrayNotHasKey( 'js_execution_method', $fields );
 		$this->assertArrayNotHasKey( 'js_execution_optimized_only', $fields );
+	}
+
+	/**
+	 * It links every setting to a page of the current documentation.
+	 */
+	public function test_fields_link_to_current_documentation_pages() {
+		$fields = SettingsManifest::fields( array(), false );
+
+		$doc_slugs = array(
+			'advanced-cache-rules',
+			'cache-preload',
+			'cdn-integration',
+			'check-cache-status',
+			'clear-cache',
+			'cloudflare-integration',
+			'critical-css',
+			'css-compatibility-safeguards',
+			'database-cleanup',
+			'defer-javascript',
+			'delay-javascript',
+			'development-mode',
+			'disable-embeds-and-emoji',
+			'file-optimizer-rewrite-rules',
+			'google-fonts-optimization',
+			'google-tracking-optimization',
+			'heartbeat-control',
+			'image-dimensions',
+			'image-optimization',
+			'instant-navigation',
+			'lazy-load',
+			'lcp-optimization',
+			'meta-pixel-optimization',
+			'minify-and-combine-css',
+			'minify-and-combine-javascript',
+			'minify-html',
+			'object-caching',
+			'page-caching',
+			'remove-unused-css',
+			'resource-hints',
+			'self-host-google-fonts',
+			'server-configuration',
+			'sitemap-preload',
+			'sucuri-integration',
+			'varnish-integration',
+		);
+
+		$without_docs = array(
+			'cloudflare_api_token',
+			'heartbeat_dashboard_interval',
+			'heartbeat_editor_interval',
+			'heartbeat_frontend_interval',
+		);
+
+		foreach ( $fields as $key => $field ) {
+			if ( in_array( $key, $without_docs, true ) ) {
+				continue;
+			}
+
+			$this->assertArrayHasKey( 'docs_path', $field, $key );
+			$this->assertContains( $field['docs_path'], $doc_slugs, $key );
+		}
 	}
 }
