@@ -657,6 +657,49 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * end_foreground_run() ends the run of a process that exits mid-run, and does nothing once run_now() has returned.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_end_foreground_run_only_ends_an_unfinished_run() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->andReturn( [ [ 1 => 'https://example.test/post-1/' ], '2026-01-01 00:00:00' ], [ [], '2026-01-01 00:00:00' ] );
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'wp_cache_delete' );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+
+		FullPreload::run_now(
+			'',
+			[
+				'preload_homepage'   => false,
+				'preload_public_tax' => false,
+			]
+		);
+		$this->options['powered_cache_full_preload_state'] = [
+			'id'         => 'run-1',
+			'step'       => 0,
+			'phase'      => 'home',
+			'foreground' => true,
+		];
+		FullPreload::end_foreground_run();
+		$this->assertArrayHasKey( 'powered_cache_full_preload_state', $this->options );
+
+		// As if the process exited inside run_now(), which leaves its run ID set.
+		$id = new \ReflectionProperty( FullPreload::class, 'foreground_id' );
+		$id->setAccessible( true );
+		$id->setValue( null, 'run-1' );
+		FullPreload::end_foreground_run();
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertConditionsMet();
+	}
+
+	/**
 	 * Cache backends that support it drop the in-memory cache after each foreground step.
 	 *
 	 * @return array

@@ -41,6 +41,13 @@ class FullPreload {
 	 */
 	private static $foreground = false;
 
+	/**
+	 * ID of the run this process is running in the foreground.
+	 *
+	 * @var string
+	 */
+	private static $foreground_id = '';
+
 	private const EMPTY_RESULTS = [
 		'warmed' => 0,
 		'cached' => 0,
@@ -225,8 +232,8 @@ class FullPreload {
 					if ( '' === $id ) {
 						return [];
 					}
-					$signals = self::stop_with_process( $id );
-					$heartbeat = 0;
+					self::$foreground_id = $id;
+					$heartbeat           = 0;
 					while ( true ) {
 						// The background runner may advance the same run in another process.
 						wp_cache_delete( self::STATE_OPTION, 'options' );
@@ -262,10 +269,8 @@ class FullPreload {
 					// A run that stopped early leaves an earlier run's summary in place.
 					return ( $summary['id'] ?? '' ) === $id ? $summary : [];
 				} finally {
-					self::$foreground = false;
-					foreach ( $signals ?? [] as $signal ) {
-						pcntl_signal( $signal, SIG_DFL );
-					}
+					self::$foreground    = false;
+					self::$foreground_id = '';
 				}
 			}
 		);
@@ -915,36 +920,20 @@ class FullPreload {
 	}
 
 	/**
-	 * End this process's WP-CLI run when the process exits, including after Ctrl+C or a fatal error,
-	 * so the next command can start right away.
-	 *
-	 * @param string $id Run ID.
-	 * @return int[] Signals handled until the run returns.
+	 * End the run this process started with run_now() if it is still going, for example when the command
+	 * is stopped with Ctrl+C or hits a fatal error, so the next command can start right away.
 	 */
-	private static function stop_with_process( $id ) {
-		if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
-			return [];
+	public static function end_foreground_run() {
+		$id = self::$foreground_id;
+		if ( '' === $id ) {
+			return;
 		}
-		register_shutdown_function(
+		self::$foreground_id = '';
+		self::on_scheduler_site(
 			static function () use ( $id ) {
 				self::end_foreground( $id );
 			}
 		);
-		if ( ! function_exists( 'pcntl_async_signals' ) || ! function_exists( 'pcntl_signal' ) || ! defined( 'SIGINT' ) ) {
-			return [];
-		}
-		pcntl_async_signals( true );
-		$signals = [ SIGINT, SIGTERM, SIGHUP ];
-		foreach ( $signals as $signal ) {
-			pcntl_signal(
-				$signal,
-				static function ( $signal ) {
-					// Exiting runs the shutdown callback above.
-					exit( 128 + $signal ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-				}
-			);
-		}
-		return $signals;
 	}
 
 	/**
