@@ -86,6 +86,13 @@ class FullPreload_Tests extends TestCase {
 	private $patches = [];
 
 	/**
+	 * Stored transients.
+	 *
+	 * @var array
+	 */
+	private $transients = [];
+
+	/**
 	 * Restore redefined methods and the database global.
 	 */
 	public function tearDown(): void {
@@ -200,6 +207,32 @@ class FullPreload_Tests extends TestCase {
 			[
 				'return' => function ( $hook, $args ) {
 					return in_array( $args, array_column( $this->actions, 1 ), true );
+				},
+			]
+		);
+		\WP_Mock::userFunction(
+			'set_transient',
+			[
+				'return' => function ( $key, $value ) {
+					$this->transients[ $key ] = $value;
+					return true;
+				},
+			]
+		);
+		\WP_Mock::userFunction(
+			'get_transient',
+			[
+				'return' => function ( $key ) {
+					return $this->transients[ $key ] ?? false;
+				},
+			]
+		);
+		\WP_Mock::userFunction(
+			'delete_transient',
+			[
+				'return' => function ( $key ) {
+					unset( $this->transients[ $key ] );
+					return true;
 				},
 			]
 		);
@@ -526,6 +559,74 @@ class FullPreload_Tests extends TestCase {
 		$this->assertGreaterThan( 0, $statuses );
 		$this->assertSame( [], $this->actions );
 		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * A foreground run queues no step actions or recovery event, and background runs queue them again afterwards.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_foreground_run_queues_no_step_actions() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->andReturn( [ [ 1 => 'https://example.test/post-1/' ], '2026-01-01 00:00:00' ], [ [], '2026-01-01 00:00:00' ] );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->andReturn( [] );
+		$preloader->shouldReceive( 'get_preload_taxonomies' )->andReturn( [] );
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'wp_cache_delete' );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+
+		$summary = FullPreload::run_now(
+			'',
+			[
+				'preload_homepage'   => false,
+				'preload_public_tax' => false,
+			]
+		);
+
+		$this->assertSame( 1, $summary['processed'] );
+		$this->assertSame( [], $this->actions );
+		$this->assertFalse( $this->recovery );
+		$this->assertSame( [], $this->transients );
+
+		FullPreload::start();
+		$this->assertCount( 1, $this->actions );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * A live WP-CLI run is not replaced or resumed by other starts, and ends instead of resuming once its process stops.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_cli_run_is_kept_while_alive_and_ends_with_its_process() {
+		$this->harness( $this->settings(), \Mockery::mock( Preloader::class ) );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+		$this->assertTrue( FullPreload::start() );
+		$this->options['powered_cache_full_preload_state']['foreground'] = true;
+		$this->transients['powered_cache_full_preload_foreground']        = 'run-1';
+		$this->actions  = [];
+		$this->recovery = false;
+
+		FullPreload::recover();
+		$this->assertTrue( FullPreload::start() );
+		$this->assertTrue( FullPreload::start( '', false, true ) );
+		$this->assertTrue( $this->options['powered_cache_full_preload_state']['foreground'] );
+		$this->assertTrue( FullPreload::get_status()['running'] );
+		$this->assertSame( [], $this->actions );
+		$this->assertFalse( $this->recovery );
+
+		unset( $this->transients['powered_cache_full_preload_foreground'] );
+		$this->assertFalse( FullPreload::get_status()['running'] );
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertSame( [], $this->actions );
 		$this->assertConditionsMet();
 	}
 

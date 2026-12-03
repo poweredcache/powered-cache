@@ -23,6 +23,7 @@ class FullPreload {
 	private const START_HOOK      = 'powered_cache_start_full_preload';
 	private const STATE_OPTION    = 'powered_cache_full_preload_state';
 	private const LAST_RUN_OPTION = 'powered_cache_full_preload_last_run';
+	private const FOREGROUND_RUN  = 'powered_cache_full_preload_foreground';
 	private const CHUNK_SIZE      = 50;
 	private const RECOVERY_TIME   = 60;
 
@@ -32,6 +33,13 @@ class FullPreload {
 	 * @var string
 	 */
 	private static $created = '';
+
+	/**
+	 * Whether this process runs the steps itself, for WP-CLI.
+	 *
+	 * @var bool
+	 */
+	private static $foreground = false;
 
 	private const EMPTY_RESULTS = [
 		'warmed' => 0,
@@ -68,9 +76,15 @@ class FullPreload {
 						}
 
 						$state = get_option( self::STATE_OPTION, [] );
-						if ( ! $state || $rebuild || ( ! $automatic && ( $state['automatic'] || $state['language'] !== $language ) ) ) {
+						// A WP-CLI run is never replaced while its process is alive. A purge only asks it for a follow-up run.
+						$cli_run = ! empty( $state['foreground'] ) && ! self::is_abandoned( $state );
+						if ( ! $state || ( ! $cli_run && ( $rebuild || ! empty( $state['foreground'] ) || ( ! $automatic && ( $state['automatic'] || $state['language'] !== $language ) ) ) ) ) {
 							$previous = $state;
 							$state = self::new_state( $language, $automatic );
+							$state['foreground'] = self::$foreground;
+							if ( self::$foreground ) {
+								set_transient( self::FOREGROUND_RUN, $state['id'], 3 * self::RECOVERY_TIME );
+							}
 							// A rebuild requested by the user also retries URLs in result backoff.
 							$state['retry_all'] = $rebuild;
 							// Only a rebuild goes past the 4.0 limits of 1,000 posts and 100 terms per taxonomy.
@@ -95,7 +109,7 @@ class FullPreload {
 						}
 
 						// The network's main-site cron starts the first step when the caller is on another site.
-						$recovery = self::schedule_recovery( $switched ? 0 : self::RECOVERY_TIME );
+						$recovery = ! empty( $state['foreground'] ) || self::schedule_recovery( $switched ? 0 : self::RECOVERY_TIME );
 						return ( ! $switched && self::queue_step( $state ) ) || $recovery;
 					}
 				);
@@ -185,7 +199,7 @@ class FullPreload {
 	}
 
 	/**
-	 * Run a full preload in this process, for WP-CLI. The background runner continues it if the process stops.
+	 * Run a full preload in this process, for WP-CLI. If the process stops, the run stops too.
 	 *
 	 * @param string        $language Language selection.
 	 * @param array         $overrides Settings that apply to this run only, such as the URL sources, preload_post_limit and preload_term_limit.
@@ -195,49 +209,60 @@ class FullPreload {
 	public static function run_now( $language = '', array $overrides = [], $progress = null ) {
 		return self::on_scheduler_site(
 			static function () use ( $language, $overrides, $progress ) {
-				// Another process can hold the run lock briefly, for example while it saves a step.
-				for ( $attempt = 0, self::$created = ''; '' === self::$created && $attempt < 10; ++$attempt ) {
-					if ( $attempt ) {
-						sleep( 1 );
+				// This process runs every step, so the run never uses the background runner.
+				self::$foreground = true;
+				try {
+					// Another process can hold the run lock briefly, for example while it saves a step.
+					for ( $attempt = 0, self::$created = ''; '' === self::$created && $attempt < 10; ++$attempt ) {
+						if ( $attempt ) {
+							sleep( 1 );
+						}
+						if ( ! self::start( $language, false, true, $overrides ) ) {
+							return [];
+						}
 					}
-					if ( ! self::start( $language, false, true, $overrides ) ) {
+					$id = self::$created;
+					if ( '' === $id ) {
 						return [];
 					}
+					$heartbeat = 0;
+					while ( true ) {
+						// The background runner may advance the same run in another process.
+						wp_cache_delete( self::STATE_OPTION, 'options' );
+						$state = get_option( self::STATE_OPTION, [] );
+						if ( ! $state || $state['id'] !== $id ) {
+							break;
+						}
+						// Once this expires, for example after the process was stopped, the run is ended and can be replaced.
+						if ( time() - $heartbeat >= self::RECOVERY_TIME / 2 ) {
+							$heartbeat = time();
+							set_transient( self::FOREGROUND_RUN, $id, 3 * self::RECOVERY_TIME );
+						}
+						$wait = $state['due'] - microtime( true );
+						if ( $wait > 0 ) {
+							usleep( (int) ceil( min( $wait, 60 ) * 1000000 ) );
+						}
+						self::run_step( $state['id'], $state['step'] );
+						if ( ( get_option( self::STATE_OPTION, [] )['step'] ?? null ) === $state['step'] ) {
+							// Another process holds the run lock or the step had to wait.
+							usleep( 500000 );
+						}
+						if ( $progress ) {
+							$progress( self::get_status() );
+						}
+						// Discovered posts and terms stay in the in-memory cache, so a long run would keep every page it found.
+						if ( function_exists( 'wp_cache_supports' ) && function_exists( 'wp_cache_flush_runtime' ) && wp_cache_supports( 'flush_runtime' ) ) {
+							wp_cache_flush_runtime();
+						}
+					}
+					delete_transient( self::FOREGROUND_RUN );
+					wp_cache_delete( self::LAST_RUN_OPTION, 'options' );
+					$summary = (array) get_option( self::LAST_RUN_OPTION, [] );
+					// A run that stopped early leaves an earlier run's summary in place.
+					return ( $summary['id'] ?? '' ) === $id ? $summary : [];
+				} finally {
+					self::$foreground = false;
 				}
-				$id = self::$created;
-				if ( '' === $id ) {
-					return [];
-				}
-				while ( true ) {
-					// The background runner may advance the same run in another process.
-					wp_cache_delete( self::STATE_OPTION, 'options' );
-					$state = get_option( self::STATE_OPTION, [] );
-					if ( ! $state || $state['id'] !== $id ) {
-						break;
-					}
-					$wait = $state['due'] - microtime( true );
-					if ( $wait > 0 ) {
-						usleep( (int) ceil( min( $wait, 60 ) * 1000000 ) );
-					}
-					// Keep only the next step's action, as a fallback if this process stops.
-					self::cancel_step( $state );
-					self::run_step( $state['id'], $state['step'] );
-					if ( ( get_option( self::STATE_OPTION, [] )['step'] ?? null ) === $state['step'] ) {
-						// Another process holds the run lock or the step had to wait.
-						usleep( 500000 );
-					}
-					if ( $progress ) {
-						$progress( self::get_status() );
-					}
-					// Discovered posts and terms stay in the in-memory cache, so a long run would keep every page it found.
-					if ( function_exists( 'wp_cache_supports' ) && function_exists( 'wp_cache_flush_runtime' ) && wp_cache_supports( 'flush_runtime' ) ) {
-						wp_cache_flush_runtime();
-					}
-				}
-				wp_cache_delete( self::LAST_RUN_OPTION, 'options' );
-				$summary = (array) get_option( self::LAST_RUN_OPTION, [] );
-				// A run that stopped early leaves an earlier run's summary in place.
-				return ( $summary['id'] ?? '' ) === $id ? $summary : [];
 			}
 		);
 	}
@@ -282,6 +307,9 @@ class FullPreload {
 		return self::on_scheduler_site(
 			static function () {
 				$state  = get_option( self::STATE_OPTION, [] );
+				if ( $state && self::end_abandoned( $state ) ) {
+					$state = [];
+				}
 				$status = [
 					'running'     => (bool) $state,
 					'current_run' => null,
@@ -376,12 +404,18 @@ class FullPreload {
 					self::log_run( $state, 'Stopped because current cache settings disable this run.' );
 					return true;
 				}
+				// A WP-CLI run is never handed to the background runner.
+				if ( ! empty( $state['foreground'] ) ) {
+					self::end_abandoned( $state );
+					return true;
+				}
 				self::schedule_recovery();
 				return self::queue_step( $state );
 			}
 		);
 		// The cron event is consumed even when another worker currently holds the lock.
-		if ( get_option( self::STATE_OPTION, [] ) ) {
+		$state = get_option( self::STATE_OPTION, [] );
+		if ( $state && empty( $state['foreground'] ) ) {
 			self::schedule_recovery();
 		}
 	}
@@ -405,7 +439,9 @@ class FullPreload {
 					self::log_run( $state, 'Stopped because current cache settings disable this run.' );
 					return true;
 				}
-				self::schedule_recovery();
+				if ( empty( $state['foreground'] ) ) {
+					self::schedule_recovery();
+				}
 				if ( self::step_needs_delay( $state ) ) {
 					return true;
 				}
@@ -735,6 +771,7 @@ class FullPreload {
 			'results'    => self::EMPTY_RESULTS,
 			'retry_all'  => false,
 			'uncapped'   => false,
+			'foreground' => false,
 			'listed'     => false,
 			'settings'   => [],
 		];
@@ -822,6 +859,10 @@ class FullPreload {
 	 * @return bool
 	 */
 	private static function queue_step( array $state ) {
+		// A WP-CLI run is never handed to the background runner.
+		if ( ! empty( $state['foreground'] ) ) {
+			return true;
+		}
 		if ( ! function_exists( 'as_enqueue_async_action' ) || ( class_exists( '\ActionScheduler', false ) && ! \ActionScheduler::is_initialized() ) ) {
 			self::log_run( $state, 'Action Scheduler is unavailable to queue this step.' );
 			return false;
@@ -843,6 +884,31 @@ class FullPreload {
 			self::log_run( $state, 'Could not queue this step.' );
 		}
 		return (bool) $action;
+	}
+
+	/**
+	 * Whether a WP-CLI run lost its process, which refreshes the heartbeat while it runs.
+	 *
+	 * @param array $state Run checkpoint.
+	 * @return bool
+	 */
+	private static function is_abandoned( array $state ) {
+		return ! empty( $state['foreground'] ) && get_transient( self::FOREGROUND_RUN ) !== $state['id'];
+	}
+
+	/**
+	 * End a WP-CLI run whose process stopped, so it is not shown as running.
+	 *
+	 * @param array $state Run checkpoint.
+	 * @return bool Whether the run was ended.
+	 */
+	private static function end_abandoned( array $state ) {
+		if ( ! self::is_abandoned( $state ) ) {
+			return false;
+		}
+		self::clear_run();
+		self::log_run( $state, 'Stopped because the WP-CLI process ended.' );
+		return true;
 	}
 
 	/**
