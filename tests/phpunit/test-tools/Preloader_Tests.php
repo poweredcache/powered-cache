@@ -69,6 +69,69 @@ class Preloader_Tests extends TestCase {
 	}
 
 	/**
+	 * The estimate counts the same sources and limits as discovery: capped runs stop at 1,000 posts and
+	 * 100 terms per taxonomy, and uncapped runs count every post and every archive that has posts.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_estimate_follows_the_discovery_limits() {
+		\WP_Mock::userFunction( 'has_filter', [ 'return' => false ] );
+		\WP_Mock::userFunction( 'get_home_url', [ 'return' => 'https://example.test' ] );
+		\WP_Mock::userFunction( 'home_url', [ 'return' => 'https://example.test' ] );
+		\WP_Mock::userFunction( 'trailingslashit', [ 'return' => 'https://example.test/' ] );
+		\WP_Mock::userFunction(
+			'wp_parse_url',
+			[
+				'return' => static function ( ...$args ) {
+					return parse_url( ...$args ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url
+				},
+			]
+		);
+		\WP_Mock::userFunction( 'get_option', [ 'return' => 0 ] );
+		\WP_Mock::userFunction( 'get_post_types', [ 'return' => [ 'post', 'page' ] ] );
+		\WP_Mock::userFunction( 'is_post_type_viewable', [ 'return' => true ] );
+		\WP_Mock::userFunction( 'get_taxonomies', [ 'return' => [ 'category', 'post_tag' ] ] );
+		\WP_Mock::userFunction( 'is_taxonomy_viewable', [ 'return' => true ] );
+		$terms = [
+			'category' => [ 16, 4 ],
+			'post_tag' => [ 1100, 0 ],
+		];
+		\WP_Mock::userFunction(
+			'wp_count_terms',
+			[
+				'return' => static function ( $args ) use ( $terms ) {
+					return (string) $terms[ $args['taxonomy'] ][ $args['hide_empty'] ? 1 : 0 ];
+				},
+			]
+		);
+
+		$wpdb        = \Mockery::mock();
+		$wpdb->posts = 'wp_posts';
+		$wpdb->shouldReceive( 'prepare' )->with( \Mockery::type( 'string' ), [ 'post', 'page' ] )->andReturn( 'count-query' );
+		$wpdb->shouldReceive( 'get_var' )->with( 'count-query' )->andReturn( '1637' );
+
+		$previous_db     = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb'] = $wpdb;
+		try {
+			$preloader = new Preloader();
+			$settings  = [
+				'preload_homepage'        => true,
+				'preload_additional_urls' => "/contact/\n/about/",
+				'preload_public_posts'    => true,
+				'preload_public_tax'      => true,
+			];
+			// Homepage, 2 additional URLs, 1,000 posts, 16 categories and 100 tags.
+			$this->assertSame( 1119, $preloader->estimate_full_preload( $settings, false ) );
+			// Homepage, 2 additional URLs, 1,637 posts and the 4 categories that have posts.
+			$this->assertSame( 1644, $preloader->estimate_full_preload( $settings, true ) );
+			$this->assertSame( 0, $preloader->estimate_full_preload( [], true ) );
+		} finally {
+			$GLOBALS['wpdb'] = $previous_db;
+		}
+	}
+
+	/**
 	 * Public post types and taxonomies without front-end pages are not discovered, since they only return 404s.
 	 *
 	 * @runInSeparateProcess

@@ -2669,7 +2669,37 @@ const PreloadStatus = ({ savedSettings }) => {
 	const hasResults = ready + skipped + count('failed') > 0;
 
 	const checked = Number(run?.processed) || 0;
-	const total = run && !run.discovering ? checked + (Number(run.pending) || 0) : 0;
+	const found = checked + (Number(run?.pending) || 0);
+	const estimate = Number(run?.estimate) || 0;
+	// Until every page is found, measure progress against the estimate, or what was found if that is more.
+	let total = 0;
+	if (run && !run.discovering) {
+		total = found;
+	} else if (run && estimate) {
+		total = Math.max(estimate, found);
+	}
+	let progressLabel;
+	if (run?.discovering && total > 0) {
+		progressLabel = sprintf(
+			/* translators: 1: pages checked, 2: estimated pages in this preload. */
+			__('%1$s of about %2$s pages checked', 'powered-cache'),
+			checked.toLocaleString(),
+			total.toLocaleString(),
+		);
+	} else if (total > 0) {
+		progressLabel = sprintf(
+			/* translators: 1: pages checked, 2: pages in this preload. */
+			__('%1$s of %2$s pages checked', 'powered-cache'),
+			checked.toLocaleString(),
+			total.toLocaleString(),
+		);
+	} else {
+		progressLabel = sprintf(
+			/* translators: %s: number of pages. */
+			_n('%s page checked so far', '%s pages checked so far', checked, 'powered-cache'),
+			checked.toLocaleString(),
+		);
+	}
 
 	return (
 		<div className="pc-settings-feedback pc-preload-status">
@@ -2691,25 +2721,7 @@ const PreloadStatus = ({ savedSettings }) => {
 										{Math.round((checked / total) * 100)}%
 									</progress>
 								)}
-								<span>
-									{total > 0
-										? sprintf(
-												/* translators: 1: pages checked, 2: pages in this preload. */
-												__('%1$s of %2$s pages checked', 'powered-cache'),
-												checked.toLocaleString(),
-												total.toLocaleString(),
-											)
-										: sprintf(
-												/* translators: %s: number of pages. */
-												_n(
-													'%s page checked so far',
-													'%s pages checked so far',
-													checked,
-													'powered-cache',
-												),
-												checked.toLocaleString(),
-											)}
-								</span>
+								<span>{progressLabel}</span>
 							</div>
 						)}
 					</div>

@@ -423,6 +423,97 @@ class Preloader {
 	}
 
 	/**
+	 * Return the post types whose posts are preloaded.
+	 *
+	 * @return array
+	 */
+	private function preload_post_types() {
+		/**
+		 * Filters public post types.
+		 *
+		 * @hook   powered_cache_preload_post_types
+		 *
+		 * @param  {array} $types Public post types that have front-end pages.
+		 *
+		 * @return {array} New value.
+		 * @since  1.0
+		 */
+		return apply_filters(
+			'powered_cache_preload_post_types',
+			// Public types without front-end pages, such as plugin data types, only return 404s.
+			array_filter(
+				get_post_types(
+					array(
+						'public'             => true,
+						'publicly_queryable' => true,
+					),
+					'names',
+					'or'
+				),
+				'is_post_type_viewable'
+			)
+		);
+	}
+
+	/**
+	 * Estimate how many URLs a full preload of this site will check, from the same sources and limits as discovery.
+	 *
+	 * Discovery later skips excluded and duplicate URLs, and sitemaps can add URLs, so the result is approximate.
+	 *
+	 * @param array $settings Settings for the run.
+	 * @param bool  $uncapped Whether the run goes past the default post and term limits.
+	 * @return int
+	 */
+	public function estimate_full_preload( array $settings, $uncapped ) {
+		global $wpdb;
+
+		$count = ! empty( $settings['preload_homepage'] ) ? count( $this->prepare_preload_home_urls() ) : 0;
+		if ( ! empty( $settings['preload_additional_urls'] ) ) {
+			$count += count( self::parse_additional_urls( $settings['preload_additional_urls'] ) );
+		}
+
+		if ( ! empty( $settings['preload_public_posts'] ) ) {
+			$types = array_values( (array) $this->preload_post_types() );
+			$posts = 0;
+			if ( $types ) {
+				$placeholders = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$posts = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ( $placeholders )", $types ) );
+			}
+			$count += $uncapped && false === has_filter( 'powered_cache_preload_post_limit' ) ? $posts : min( $posts, max( 0, (int) $this->preload_max_post_count() ) );
+		}
+
+		if ( ! empty( $settings['preload_public_tax'] ) ) {
+			// Matches the discovery of full rebuilds, which only read archives that have posts.
+			$all_terms = $uncapped && ! has_filter( 'powered_cache_preload_term_limit' ) && ! has_filter( 'powered_cache_preload_tax_term_args' ) && ! has_filter( 'powered_cache_preload_public_taxonomies_offset' );
+			foreach ( $this->get_preload_taxonomies() as $taxonomy ) {
+				$terms = wp_count_terms(
+					[
+						'taxonomy'   => $taxonomy,
+						'hide_empty' => $all_terms,
+					]
+				);
+				$terms  = is_numeric( $terms ) ? (int) $terms : 0;
+				$count += $all_terms ? $terms : min( $terms, max( 0, (int) $this->preload_max_term_count() ) );
+			}
+		}
+
+		/**
+		 * Filters the estimated number of URLs a full preload of the current site checks.
+		 *
+		 * @hook   powered_cache_full_preload_estimate
+		 *
+		 * @param  {int}   $count Estimated number of URLs.
+		 * @param  {array} $settings Settings for the run.
+		 * @param  {bool}  $uncapped Whether the run goes past the default post and term limits.
+		 *
+		 * @return {int} New value.
+		 * @since  4.1
+		 */
+		return max( 0, (int) apply_filters( 'powered_cache_full_preload_estimate', $count, $settings, $uncapped ) );
+	}
+
+	/**
 	 * Prepare public post URLs, optionally within a page of the configured limit.
 	 *
 	 * @param int      $page_offset Offset within the configured result set.
@@ -500,31 +591,7 @@ class Preloader {
 		\PoweredCache\Utils\log( sprintf( 'OFFSET: %s', $offset ) );
 		\PoweredCache\Utils\log( sprintf( 'LIMIT: %s', $max_preload_item ) );
 
-		/**
-		 * Filters public post types.
-		 *
-		 * @hook   powered_cache_preload_post_types
-		 *
-		 * @param  {array} $types Public post types that have front-end pages.
-		 *
-		 * @return {array} New value.
-		 * @since  1.0
-		 */
-		$types = apply_filters(
-			'powered_cache_preload_post_types',
-			// Public types without front-end pages, such as plugin data types, only return 404s.
-			array_filter(
-				get_post_types(
-					array(
-						'public'             => true,
-						'publicly_queryable' => true,
-					),
-					'names',
-					'or'
-				),
-				'is_post_type_viewable'
-			)
-		);
+		$types = $this->preload_post_types();
 
 		if ( null === $after_date ) {
 			$types = array_map( 'esc_sql', $types );

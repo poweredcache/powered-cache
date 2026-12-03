@@ -111,6 +111,9 @@ class FullPreload_Tests extends TestCase {
 	 * @param array                $filters Hooks that have callbacks.
 	 */
 	private function harness( array $settings, $preloader, array $filters = [] ) {
+		if ( $preloader instanceof \Mockery\MockInterface ) {
+			$preloader->shouldReceive( 'estimate_full_preload' )->andReturn( 0 )->byDefault();
+		}
 		$wpdb = \Mockery::mock();
 		$wpdb->dbname  = 'test';
 		$wpdb->options = 'wp_options';
@@ -442,6 +445,30 @@ class FullPreload_Tests extends TestCase {
 		$this->run_actions();
 
 		$this->assertSame( [ [ 'https://example.test/', 'https://example.test/post-1/', 'https://example.test/de/' ] ], $this->batches );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * The first step estimates the run's URLs, and the status reports the estimate for the progress bar.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_first_step_stores_the_estimate_for_the_status() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturn( [ 'https://example.test/' ] );
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$preloader->shouldReceive( 'estimate_full_preload' )->once()->with( \Mockery::type( 'array' ), false )->andReturn( 1119 );
+		$this->harness( $this->settings(), $preloader );
+
+		FullPreload::start();
+		$this->run_actions( 1 );
+
+		$this->assertSame( 1119, FullPreload::get_status()['current_run']['estimate'] );
 		$this->assertConditionsMet();
 	}
 

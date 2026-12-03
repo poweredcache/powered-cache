@@ -341,6 +341,7 @@ class FullPreload {
 					'discovering' => ! in_array( $state['phase'], [ 'done', 'complete' ], true ) || ( POWERED_CACHE_IS_NETWORK && 'done' === $state['phase'] && self::site_at_offset( $state['site'] + 1 ) ),
 					'processed'   => $state['processed'] + array_sum( $counts ),
 					'pending'     => $pending,
+					'estimate'    => (int) ( $state['estimate'] ?? 0 ),
 					'results'     => $results,
 					'waiting'     => $state['waiting'],
 					'next_check'  => (int) ceil( $state['due'] ),
@@ -612,6 +613,10 @@ class FullPreload {
 				if ( ! empty( $settings['preload_additional_urls'] ) ) {
 					$found = array_merge( $found, Preloader::parse_additional_urls( $settings['preload_additional_urls'] ) );
 				}
+				// The status panel and WP-CLI show progress against this until discovery ends. Networks discover one site at a time.
+				if ( ! POWERED_CACHE_IS_NETWORK ) {
+					$state['estimate'] = $state['listed'] ? count( $found ) : $preloader->estimate_full_preload( $settings, $state['uncapped'] );
+				}
 				/**
 				 * Filters the sitemap roots read by the full preload. Powered Cache Premium supplies them.
 				 *
@@ -782,6 +787,7 @@ class FullPreload {
 			'retry_all'  => false,
 			'uncapped'   => false,
 			'foreground' => false,
+			'estimate'   => 0,
 			'listed'     => false,
 			'settings'   => [],
 		];
