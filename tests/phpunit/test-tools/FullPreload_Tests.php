@@ -446,6 +446,28 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * The status panel reports discovery as finished only after the last phase, not while a batch is being warmed.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_status_reports_discovery_until_the_last_phase() {
+		$this->harness( $this->settings(), \Mockery::mock( Preloader::class ) );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+		$this->assertTrue( FullPreload::start() );
+		$this->options['powered_cache_full_preload_state']['blog_id']  = 1;
+		$this->options['powered_cache_full_preload_state']['draining'] = true;
+
+		foreach ( [ 'home', 'sitemap', 'posts', 'terms' ] as $phase ) {
+			$this->options['powered_cache_full_preload_state']['phase'] = $phase;
+			$this->assertTrue( FullPreload::get_status()['current_run']['discovering'], $phase );
+		}
+		$this->options['powered_cache_full_preload_state']['phase'] = 'done';
+		$this->assertFalse( FullPreload::get_status()['current_run']['discovering'] );
+		$this->assertConditionsMet();
+	}
+
+	/**
 	 * A worker that must wait keeps discovery paused until its next request is due.
 	 *
 	 * @runInSeparateProcess
@@ -468,7 +490,8 @@ class FullPreload_Tests extends TestCase {
 		$this->assertSame( 'request', $state['waiting'] );
 		$this->assertSame( [ [ 1800000030, [ 'run-1', 2 ] ] ], $this->actions );
 		$status = FullPreload::get_status();
-		$this->assertFalse( $status['current_run']['discovering'] );
+		// The worker is warming the homepage batch, and the sitemaps, posts and archives are still to be found.
+		$this->assertTrue( $status['current_run']['discovering'] );
 		$this->assertSame( 1800000030, $status['current_run']['next_check'] );
 
 		$this->run_actions();

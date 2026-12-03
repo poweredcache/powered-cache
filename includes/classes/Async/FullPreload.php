@@ -337,7 +337,8 @@ class FullPreload {
 					$results[ $result ] = ( $results[ $result ] ?? 0 ) + $count;
 				}
 				$status['current_run'] = [
-					'discovering' => ! $state['draining'],
+					// Discovery alternates with warming each batch, so it ends only after the last site's archives.
+					'discovering' => ! in_array( $state['phase'], [ 'done', 'complete' ], true ) || ( POWERED_CACHE_IS_NETWORK && 'done' === $state['phase'] && self::site_at_offset( $state['site'] + 1 ) ),
 					'processed'   => $state['processed'] + array_sum( $counts ),
 					'pending'     => $pending,
 					'results'     => $results,
