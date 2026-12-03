@@ -229,6 +229,10 @@ class FullPreload {
 					if ( $progress ) {
 						$progress( self::get_status() );
 					}
+					// Discovered posts and terms stay in the in-memory cache, so a long run would keep every page it found.
+					if ( function_exists( 'wp_cache_supports' ) && function_exists( 'wp_cache_flush_runtime' ) && wp_cache_supports( 'flush_runtime' ) ) {
+						wp_cache_flush_runtime();
+					}
 				}
 				wp_cache_delete( self::LAST_RUN_OPTION, 'options' );
 				$summary = (array) get_option( self::LAST_RUN_OPTION, [] );

@@ -530,6 +530,75 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * Cache backends that support it drop the in-memory cache after each foreground step.
+	 *
+	 * @return array
+	 */
+	public function runtime_flush_support() {
+		return [
+			'supported'   => [ true, '1+' ],
+			'unsupported' => [ false, 0 ],
+		];
+	}
+
+	/**
+	 * A foreground run releases discovered posts from memory only when the cache backend can flush its runtime cache.
+	 *
+	 * @dataProvider runtime_flush_support
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @param bool       $supported Whether the cache backend supports flush_runtime.
+	 * @param int|string $flushes Expected wp_cache_flush_runtime() calls.
+	 */
+	public function test_foreground_run_flushes_the_runtime_cache_when_supported( $supported, $flushes ) {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_recent_public_posts_page' )->once()->andReturn( [ [ 1 => 'https://example.test/post-1/' ], '2026-01-01 00:00:00' ] );
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'wp_cache_delete' );
+		\WP_Mock::userFunction(
+			'as_unschedule_all_actions',
+			[
+				'return' => function ( $hook, $args ) {
+					$this->actions = array_values(
+						array_filter(
+							$this->actions,
+							static function ( $action ) use ( $args ) {
+								return $action[1] !== $args;
+							}
+						)
+					);
+				},
+			]
+		);
+		\WP_Mock::userFunction(
+			'wp_cache_supports',
+			[
+				'args'   => [ 'flush_runtime' ],
+				'return' => $supported,
+			]
+		);
+		\WP_Mock::userFunction( 'wp_cache_flush_runtime', [ 'times' => $flushes ] );
+		$this->recovery = true;
+
+		$summary = FullPreload::run_now(
+			'',
+			[
+				'preload_homepage'   => false,
+				'preload_public_tax' => false,
+			]
+		);
+
+		$this->assertSame( 1, $summary['processed'] );
+		$this->assertConditionsMet();
+	}
+
+	/**
 	 * A foreground run that stops early reports no result, even when an earlier run left one.
 	 *
 	 * @runInSeparateProcess
