@@ -641,7 +641,9 @@ class FullPreload_Tests extends TestCase {
 		\WP_Mock::userFunction( 'wp_cache_delete' );
 		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
 		$end = new \ReflectionMethod( FullPreload::class, 'end_foreground' );
-		$end->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$end->setAccessible( true );
+		}
 		$this->assertTrue( FullPreload::start() );
 		$this->options['powered_cache_full_preload_state']['foreground'] = true;
 		$this->transients['powered_cache_full_preload_foreground']        = 'run-1';
@@ -692,7 +694,9 @@ class FullPreload_Tests extends TestCase {
 
 		// As if the process exited inside run_now(), which leaves its run ID set.
 		$id = new \ReflectionProperty( FullPreload::class, 'foreground_id' );
-		$id->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$id->setAccessible( true );
+		}
 		$id->setValue( null, 'run-1' );
 		FullPreload::end_foreground_run();
 		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
