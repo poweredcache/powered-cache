@@ -743,7 +743,7 @@ class FullPreload {
 		}
 		return array_replace(
 			self::new_state( $state['language'], $state['automatic'] ),
-			array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results', 'processed', 'has_warmed', 'retry_all', 'settings' ] ) ),
+			array_intersect_key( $state, array_flip( [ 'id', 'step', 'restart', 'due', 'results', 'processed', 'has_warmed', 'retry_all', 'uncapped', 'foreground', 'settings' ] ) ),
 			[ 'site' => $state['site'] + 1 ]
 		);
 	}
