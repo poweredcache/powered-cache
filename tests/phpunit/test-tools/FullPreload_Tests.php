@@ -631,6 +631,32 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * A WP-CLI process that exits ends its own run, but leaves a run that another command took over.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_exiting_cli_process_ends_only_its_own_run() {
+		$this->harness( $this->settings(), \Mockery::mock( Preloader::class ) );
+		\WP_Mock::userFunction( 'wp_cache_delete' );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+		$end = new \ReflectionMethod( FullPreload::class, 'end_foreground' );
+		$end->setAccessible( true );
+		$this->assertTrue( FullPreload::start() );
+		$this->options['powered_cache_full_preload_state']['foreground'] = true;
+		$this->transients['powered_cache_full_preload_foreground']        = 'run-1';
+
+		$end->invoke( null, 'other-run' );
+		$this->assertTrue( FullPreload::is_cli_running() );
+
+		$end->invoke( null, 'run-1' );
+		$this->assertFalse( FullPreload::is_cli_running() );
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertSame( [], $this->transients );
+		$this->assertConditionsMet();
+	}
+
+	/**
 	 * Cache backends that support it drop the in-memory cache after each foreground step.
 	 *
 	 * @return array

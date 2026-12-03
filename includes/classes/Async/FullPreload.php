@@ -225,6 +225,7 @@ class FullPreload {
 					if ( '' === $id ) {
 						return [];
 					}
+					$signals = self::stop_with_process( $id );
 					$heartbeat = 0;
 					while ( true ) {
 						// The background runner may advance the same run in another process.
@@ -255,13 +256,16 @@ class FullPreload {
 							wp_cache_flush_runtime();
 						}
 					}
-					delete_transient( self::FOREGROUND_RUN );
+					self::end_foreground( $id );
 					wp_cache_delete( self::LAST_RUN_OPTION, 'options' );
 					$summary = (array) get_option( self::LAST_RUN_OPTION, [] );
 					// A run that stopped early leaves an earlier run's summary in place.
 					return ( $summary['id'] ?? '' ) === $id ? $summary : [];
 				} finally {
 					self::$foreground = false;
+					foreach ( $signals ?? [] as $signal ) {
+						pcntl_signal( $signal, SIG_DFL );
+					}
 				}
 			}
 		);
@@ -894,6 +898,71 @@ class FullPreload {
 	 */
 	private static function is_abandoned( array $state ) {
 		return ! empty( $state['foreground'] ) && get_transient( self::FOREGROUND_RUN ) !== $state['id'];
+	}
+
+	/**
+	 * Whether a WP-CLI run is in progress in a live process.
+	 *
+	 * @return bool
+	 */
+	public static function is_cli_running() {
+		return self::on_scheduler_site(
+			static function () {
+				$state = get_option( self::STATE_OPTION, [] );
+				return ! empty( $state['foreground'] ) && ! self::is_abandoned( $state );
+			}
+		);
+	}
+
+	/**
+	 * End this process's WP-CLI run when the process exits, including after Ctrl+C or a fatal error,
+	 * so the next command can start right away.
+	 *
+	 * @param string $id Run ID.
+	 * @return int[] Signals handled until the run returns.
+	 */
+	private static function stop_with_process( $id ) {
+		if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
+			return [];
+		}
+		register_shutdown_function(
+			static function () use ( $id ) {
+				self::end_foreground( $id );
+			}
+		);
+		if ( ! function_exists( 'pcntl_async_signals' ) || ! function_exists( 'pcntl_signal' ) || ! defined( 'SIGINT' ) ) {
+			return [];
+		}
+		pcntl_async_signals( true );
+		$signals = [ SIGINT, SIGTERM, SIGHUP ];
+		foreach ( $signals as $signal ) {
+			pcntl_signal(
+				$signal,
+				static function ( $signal ) {
+					// Exiting runs the shutdown callback above.
+					exit( 128 + $signal ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				}
+			);
+		}
+		return $signals;
+	}
+
+	/**
+	 * Clear a WP-CLI run and its heartbeat if they still belong to it.
+	 *
+	 * @param string $id Run ID.
+	 */
+	private static function end_foreground( $id ) {
+		wp_cache_delete( self::STATE_OPTION, 'options' );
+		$state = get_option( self::STATE_OPTION, [] );
+		if ( $state && $state['id'] === $id && ! empty( $state['foreground'] ) ) {
+			self::clear_run();
+			self::log_run( $state, 'Stopped because the WP-CLI process ended.' );
+		}
+		// Another command may have taken over with its own heartbeat.
+		if ( get_transient( self::FOREGROUND_RUN ) === $id ) {
+			delete_transient( self::FOREGROUND_RUN );
+		}
 	}
 
 	/**
