@@ -2473,6 +2473,20 @@ const preloadHeadline = (stats, saved) => {
 		};
 	}
 	const lastRun = full.last_run || {};
+	if (lastRun.finished_label && lastRun.stopped) {
+		return {
+			tone: 'warning',
+			title: __('The last full preload was stopped', 'powered-cache'),
+			detail: sprintf(
+				/* translators: %s: date and time. */
+				__(
+					'It was stopped on %s before every page was checked. Use Preload all pages now to preload the rest.',
+					'powered-cache',
+				),
+				lastRun.finished_label,
+			),
+		};
+	}
 	if (lastRun.finished_label) {
 		return {
 			tone: lastRun.failed > 0 ? 'warning' : 'success',
@@ -2688,7 +2702,9 @@ const PreloadStatus = ({ savedSettings }) => {
 		resultsLabel = __('This preload so far', 'powered-cache');
 	} else if (lastRun?.finished_label) {
 		results = lastRun;
-		resultsLabel = __('Last full preload', 'powered-cache');
+		resultsLabel = lastRun.stopped
+			? __('Before the preload was stopped', 'powered-cache')
+			: __('Last full preload', 'powered-cache');
 	} else if (typeof history?.history_days === 'number') {
 		results = history;
 		resultsLabel = sprintf(

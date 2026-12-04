@@ -484,12 +484,57 @@ class FullPreload_Tests extends TestCase {
 		FullPreload::stop();
 		$this->assertSame( 'run-1', $this->options['powered_cache_full_preload_cancel'] );
 		$this->assertFalse( FullPreload::get_status()['running'] );
+		// The status shows the stopped run right away, not an older finished one.
+		$this->assertSame( 'run-1', $this->options['powered_cache_full_preload_last_run']['id'] );
+		$this->assertTrue( $this->options['powered_cache_full_preload_last_run']['stopped'] );
 
 		$lock = '1';
 		$this->run_actions();
 		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
 		$this->assertArrayNotHasKey( 'powered_cache_full_preload_cancel', $this->options );
 		$this->assertSame( [], $this->batches );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * A stopped run replaces an older finished run as the last run, marked as stopped and with what it checked.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_stopped_run_becomes_the_last_run() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturn( [ 'https://example.test/', 'https://example.test/blog/' ] );
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+		\WP_Mock::userFunction( 'wp_unschedule_hook' );
+		$this->options['powered_cache_full_preload_last_run'] = [
+			'id'          => 'earlier-run',
+			'finished_at' => 1700000000,
+			'processed'   => 1636,
+			'cached'      => 1624,
+		];
+		$this->drains = [
+			[
+				'due'     => 1800000030,
+				'waiting' => 'request',
+			],
+		];
+
+		FullPreload::start();
+		$this->run_actions( 2 );
+		FullPreload::stop();
+
+		$last = FullPreload::get_status()['last_run'];
+		$this->assertSame( 'run-1', $last['id'] );
+		$this->assertTrue( $last['stopped'] );
+		$this->assertSame( 2, $last['processed'] );
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
 		$this->assertConditionsMet();
 	}
 
@@ -838,6 +883,9 @@ class FullPreload_Tests extends TestCase {
 			'step'       => 0,
 			'phase'      => 'home',
 			'foreground' => true,
+			'blog_id'    => 0,
+			'processed'  => 0,
+			'results'    => [],
 		];
 		FullPreload::end_foreground_run();
 		$this->assertArrayHasKey( 'powered_cache_full_preload_state', $this->options );
@@ -919,6 +967,33 @@ class FullPreload_Tests extends TestCase {
 		);
 
 		$this->assertSame( 1, $summary['processed'] );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * A foreground run that is stopped part way reports no result, although its stopped summary is the last run.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_stopped_foreground_run_reports_no_result() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturnUsing(
+			function () {
+				$this->options['powered_cache_full_preload_cancel'] = 'run-1';
+				return [ 'https://example.test/' ];
+			}
+		);
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+
+		$this->assertSame( [], FullPreload::run_now() );
+		$this->assertTrue( $this->options['powered_cache_full_preload_last_run']['stopped'] );
 		$this->assertConditionsMet();
 	}
 

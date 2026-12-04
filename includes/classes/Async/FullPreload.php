@@ -168,9 +168,10 @@ class FullPreload {
 					static function () use ( $automatic_only, $switched ) {
 						$state = get_option( self::STATE_OPTION, [] );
 						if ( ! $automatic_only || ! empty( $state['automatic'] ) ) {
-							self::clear_run();
 							if ( $state ) {
-								self::log_run( $state, 'Cancelled.' );
+								self::stop_run( $state, 'Cancelled.' );
+							} else {
+								self::clear_run();
 							}
 							if ( $state && ! $switched ) {
 								self::cancel_step( $state );
@@ -184,6 +185,8 @@ class FullPreload {
 					$state = get_option( self::STATE_OPTION, [] );
 					if ( $state && ( ! $automatic_only || ! empty( $state['automatic'] ) ) ) {
 						update_option( self::CANCEL_OPTION, $state['id'], false );
+						// Show the stop right away. The step records the final counts when it ends the run.
+						self::record_stopped( $state );
 					}
 				}
 			}
@@ -286,8 +289,8 @@ class FullPreload {
 					self::end_foreground( $id );
 					wp_cache_delete( self::LAST_RUN_OPTION, 'options' );
 					$summary = (array) get_option( self::LAST_RUN_OPTION, [] );
-					// A run that stopped early leaves an earlier run's summary in place.
-					return ( $summary['id'] ?? '' ) === $id ? $summary : [];
+					// A run that stopped early has no summary of its own, or one marked as stopped.
+					return ( $summary['id'] ?? '' ) === $id && empty( $summary['stopped'] ) ? $summary : [];
 				} finally {
 					self::$foreground    = false;
 					self::$foreground_id = '';
@@ -350,21 +353,15 @@ class FullPreload {
 					return $status;
 				}
 
-				$counts = self::get_site_run_counts( $state );
-				$pending = $counts[''] ?? 0;
-				unset( $counts[''] );
-				$results = $state['results'];
-				foreach ( $counts as $result => $count ) {
-					$results[ $result ] = ( $results[ $result ] ?? 0 ) + $count;
-				}
+				$summary               = self::run_summary( $state );
 				$status['current_run'] = [
 					// Discovery alternates with warming each batch, so it ends only after the last site's archives.
 					'discovering' => ! in_array( $state['phase'], [ 'done', 'complete' ], true ) || ( POWERED_CACHE_IS_NETWORK && 'done' === $state['phase'] && self::site_at_offset( $state['site'] + 1 ) ),
-					'processed'   => $state['processed'] + array_sum( $counts ),
-					'pending'     => $pending,
+					'processed'   => $summary['processed'],
+					'pending'     => $summary['pending'],
 					'estimate'    => (int) ( $state['estimate'] ?? 0 ),
 					'cli'         => ! empty( $state['foreground'] ),
-					'results'     => $results,
+					'results'     => $summary['results'],
 					'waiting'     => $state['waiting'],
 					'next_check'  => (int) ceil( $state['due'] ),
 				];
@@ -433,8 +430,7 @@ class FullPreload {
 					return true;
 				}
 				if ( ! self::can_run( get_cache_settings(), $state['automatic'] ) ) {
-					self::clear_run();
-					self::log_run( $state, 'Stopped because current cache settings disable this run.' );
+					self::stop_run( $state, 'Stopped because current cache settings disable this run.' );
 					return true;
 				}
 				// A WP-CLI run is never handed to the background runner.
@@ -467,14 +463,12 @@ class FullPreload {
 					return true;
 				}
 				if ( self::cancel_requested( $state ) ) {
-					self::clear_run();
-					self::log_run( $state, 'Cancelled.' );
+					self::stop_run( $state, 'Cancelled.' );
 					return true;
 				}
 				$settings = array_replace( get_cache_settings(), $state['settings'] );
 				if ( ! self::can_run( $settings, $state['automatic'] ) ) {
-					self::clear_run();
-					self::log_run( $state, 'Stopped because current cache settings disable this run.' );
+					self::stop_run( $state, 'Stopped because current cache settings disable this run.' );
 					return true;
 				}
 				if ( empty( $state['foreground'] ) ) {
@@ -484,6 +478,7 @@ class FullPreload {
 					return true;
 				}
 				if ( ! IncrementalPreloadQueue::maybe_install_schema() ) {
+					// Without the table there are no counts to keep.
 					self::clear_run();
 					self::log_run( $state, 'Stopped because the preload URL table is unavailable.' );
 					return true;
@@ -499,8 +494,7 @@ class FullPreload {
 				}
 				// The run may have been stopped while this step was working.
 				if ( self::cancel_requested( $checkpoint ) ) {
-					self::clear_run();
-					self::log_run( $checkpoint, 'Cancelled.' );
+					self::stop_run( $checkpoint, 'Cancelled.' );
 					return true;
 				}
 				if ( 'complete' === $state['phase'] ) {
@@ -1016,8 +1010,7 @@ class FullPreload {
 		wp_cache_delete( self::STATE_OPTION, 'options' );
 		$state = get_option( self::STATE_OPTION, [] );
 		if ( $state && $state['id'] === $id && ! empty( $state['foreground'] ) ) {
-			self::clear_run();
-			self::log_run( $state, 'Stopped because the WP-CLI process ended.' );
+			self::stop_run( $state, 'Stopped because the WP-CLI process ended.' );
 		}
 		// Another command may have taken over with its own heartbeat.
 		if ( get_transient( self::FOREGROUND_RUN ) === $id ) {
@@ -1035,8 +1028,7 @@ class FullPreload {
 		if ( ! self::is_abandoned( $state ) ) {
 			return false;
 		}
-		self::clear_run();
-		self::log_run( $state, 'Stopped because the WP-CLI process ended.' );
+		self::stop_run( $state, 'Stopped because the WP-CLI process ended.' );
 		return true;
 	}
 
@@ -1135,6 +1127,58 @@ class FullPreload {
 			$next = new \DateTimeImmutable( $now->modify( '+1 day' )->format( 'Y-m-d' ) . ' ' . $clock, $now->getTimezone() );
 		}
 		wp_schedule_single_event( $next->getTimestamp(), self::DAILY_HOOK );
+	}
+
+	/**
+	 * Count what a run has checked so far, including the results stored in the URL table.
+	 *
+	 * @param array $state Run checkpoint.
+	 * @return array Processed count, pending URLs of the current batch and results by type.
+	 */
+	private static function run_summary( array $state ) {
+		$counts  = self::get_site_run_counts( $state );
+		$pending = $counts[''] ?? 0;
+		unset( $counts[''] );
+		$results = $state['results'];
+		foreach ( $counts as $result => $count ) {
+			$results[ $result ] = ( $results[ $result ] ?? 0 ) + $count;
+		}
+		return [
+			'processed' => $state['processed'] + array_sum( $counts ),
+			'pending'   => $pending,
+			'results'   => $results,
+		];
+	}
+
+	/**
+	 * Keep what a run did before it was stopped as the last run, so the status does not show an older result.
+	 *
+	 * @param array $state Run checkpoint.
+	 */
+	private static function record_stopped( array $state ) {
+		$summary = self::run_summary( $state );
+		update_option(
+			self::LAST_RUN_OPTION,
+			[
+				'id'          => $state['id'],
+				'finished_at' => time(),
+				'processed'   => $summary['processed'],
+				'stopped'     => true,
+			] + $summary['results'],
+			false
+		);
+	}
+
+	/**
+	 * End a run before it finished.
+	 *
+	 * @param array  $state Run checkpoint.
+	 * @param string $message Log message.
+	 */
+	private static function stop_run( array $state, $message ) {
+		self::record_stopped( $state );
+		self::clear_run();
+		self::log_run( $state, $message );
 	}
 
 	/**
