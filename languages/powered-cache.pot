@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Powered Cache 4.0.3\n"
+"Project-Id-Version: Powered Cache 4.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/powered-cache\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-11-06T09:21:09+00:00\n"
+"POT-Creation-Date: 2026-12-04T11:27:30+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: powered-cache\n"
@@ -18,10 +18,10 @@ msgstr ""
 #. Author of the plugin
 #: powered-cache.php
 #: includes/admin/dashboard.php:86
-#: includes/admin/dashboard.php:554
-#: includes/classes/MetaBox.php:127
+#: includes/admin/dashboard.php:565
+#: includes/classes/MetaBox.php:130
 #: assets/js/admin/metabox.js:48
-#: assets/js/admin/settings-app/index.js:2844
+#: assets/js/admin/settings-app/index.js:3530
 msgid "Powered Cache"
 msgstr ""
 
@@ -47,150 +47,154 @@ msgstr ""
 msgid "%s Settings"
 msgstr ""
 
-#: includes/admin/dashboard.php:580
+#: includes/admin/dashboard.php:591
 msgid "Image optimizer cache purged successfully!"
 msgstr ""
 
-#: includes/admin/dashboard.php:581
+#: includes/admin/dashboard.php:592
 msgid "Page cache deleted for all websites!"
 msgstr ""
 
-#: includes/admin/dashboard.php:582
+#: includes/admin/dashboard.php:593
 msgid "Page cache deleted successfully!"
 msgstr ""
 
-#: includes/admin/dashboard.php:583
+#: includes/admin/dashboard.php:594
 msgid "Object cache deleted successfully!"
 msgstr ""
 
-#: includes/admin/dashboard.php:584
+#: includes/admin/dashboard.php:595
 msgid "All cached items flushed successfully!"
 msgstr ""
 
-#: includes/admin/dashboard.php:585
-msgid "The cache preloading has been initialized!"
-msgstr ""
-
-#: includes/admin/dashboard.php:586
-msgid "The Critical CSS generation process has been initialized!"
-msgstr ""
-
-#: includes/admin/dashboard.php:587
-msgid "The Critical CSS generation process has been initialized for all sites! This might take a while, depending on the network size."
-msgstr ""
-
-#: includes/admin/dashboard.php:588
-msgid "The UCSS generation process has been initialized!"
-msgstr ""
-
-#: includes/admin/dashboard.php:589
-msgid "The UCSS generation process has been initialized for all sites! This might take a while, depending on the network size."
-msgstr ""
-
-#: includes/admin/dashboard.php:590
-msgid "Cloudflare cache flushed, it can take up to 30 seconds to delete all cache from Cloudflare!"
-msgstr ""
-
-#: includes/admin/dashboard.php:591
-msgid "Settings have been reset!"
-msgstr ""
-
-#: includes/admin/dashboard.php:592
-msgid "Settings have been imported!"
-msgstr ""
-
-#: includes/admin/dashboard.php:593
-msgid "Settings saved and database being optimized..."
-msgstr ""
-
-#: includes/admin/dashboard.php:594
-msgid "Settings have been successfully saved, and all cache has been cleared."
-msgstr ""
-
-#: includes/admin/dashboard.php:595
-#: assets/js/admin/settings-app/index.js:2555
-msgid "Settings saved."
-msgstr ""
-
 #: includes/admin/dashboard.php:596
-msgid "Database cleanup has started in the background."
+msgid "Cache preloading has been queued and will run in the background."
 msgstr ""
 
 #: includes/admin/dashboard.php:597
+msgid "The Critical CSS generation process has been initialized!"
+msgstr ""
+
+#: includes/admin/dashboard.php:598
+msgid "The Critical CSS generation process has been initialized for all sites! This might take a while, depending on the network size."
+msgstr ""
+
+#: includes/admin/dashboard.php:599
+msgid "The UCSS generation process has been initialized!"
+msgstr ""
+
+#: includes/admin/dashboard.php:600
+msgid "The UCSS generation process has been initialized for all sites! This might take a while, depending on the network size."
+msgstr ""
+
+#: includes/admin/dashboard.php:601
+msgid "Cloudflare cache flushed, it can take up to 30 seconds to delete all cache from Cloudflare!"
+msgstr ""
+
+#: includes/admin/dashboard.php:602
+msgid "Settings have been reset!"
+msgstr ""
+
+#: includes/admin/dashboard.php:603
+msgid "Settings have been imported!"
+msgstr ""
+
+#: includes/admin/dashboard.php:604
+msgid "Settings saved and database being optimized..."
+msgstr ""
+
+#: includes/admin/dashboard.php:605
+msgid "Settings have been successfully saved, and all cache has been cleared."
+msgstr ""
+
+#: includes/admin/dashboard.php:606
+#: assets/js/admin/settings-app/index.js:3240
+msgid "Settings saved."
+msgstr ""
+
+#: includes/admin/dashboard.php:607
+msgid "Database cleanup has started in the background."
+msgstr ""
+
+#: includes/admin/dashboard.php:608
 msgid "Configuration files have been regenerated."
 msgstr ""
 
 #. translators: %s: language code.
-#: includes/admin/dashboard.php:602
+#: includes/admin/dashboard.php:613
 #, php-format
 msgid "Page cache for %s language has been deleted!"
 msgstr ""
 
-#: includes/admin/dashboard.php:606
+#: includes/admin/dashboard.php:617
 msgid "Could not purge image optimizer cache. Please try again later and ensure your license key is activated!"
 msgstr ""
 
-#: includes/admin/dashboard.php:607
-#: includes/admin/dashboard.php:608
-#: includes/admin/dashboard.php:609
-#: includes/admin/dashboard.php:610
-#: includes/admin/dashboard.php:611
-#: includes/admin/dashboard.php:612
-#: includes/admin/dashboard.php:613
-#: includes/admin/dashboard.php:614
+#: includes/admin/dashboard.php:618
+#: includes/admin/dashboard.php:619
+#: includes/admin/dashboard.php:620
+#: includes/admin/dashboard.php:621
+#: includes/admin/dashboard.php:622
+#: includes/admin/dashboard.php:623
+#: includes/admin/dashboard.php:625
+#: includes/admin/dashboard.php:626
 msgid "You don't have permission to perform this action!"
 msgstr ""
 
-#: includes/admin/dashboard.php:615
+#: includes/admin/dashboard.php:624
+msgid "Could not queue cache preloading. Please try again."
+msgstr ""
+
+#: includes/admin/dashboard.php:627
 msgid "The Critical CSS action link has expired. Please try again."
 msgstr ""
 
-#: includes/admin/dashboard.php:616
+#: includes/admin/dashboard.php:628
 msgid "The Used CSS action link has expired. Please try again."
 msgstr ""
 
-#: includes/admin/dashboard.php:617
+#: includes/admin/dashboard.php:629
 msgid "Your license key does not seem valid. A valid license is required for the Critical CSS!"
 msgstr ""
 
-#: includes/admin/dashboard.php:618
+#: includes/admin/dashboard.php:630
 msgid "Your license key does not seem valid. A valid license is required for removing unused CSS!"
 msgstr ""
 
-#: includes/admin/dashboard.php:619
+#: includes/admin/dashboard.php:631
 msgid "Could not flush Cloudflare cache. Please make sure you entered the correct credentials and zone id!"
 msgstr ""
 
 #. translators: %s: WP_CACHE definition
-#: includes/admin/dashboard.php:622
+#: includes/admin/dashboard.php:634
 #, php-format
 msgid "Some configuration files could not be updated. Make sure wp-config.php and the wp-content directory are writable, or add %s to wp-config.php manually."
 msgstr ""
 
-#: includes/admin/dashboard.php:655
-#: assets/js/admin/settings-app/index.js:2143
+#: includes/admin/dashboard.php:667
+#: assets/js/admin/settings-app/index.js:2144
 msgid "Purge All Cache"
 msgstr ""
 
-#: includes/admin/dashboard.php:806
+#: includes/admin/dashboard.php:818
 msgid "Invalid request"
 msgstr ""
 
-#: includes/admin/dashboard.php:822
+#: includes/admin/dashboard.php:834
 msgid "Autoloaded options could affect performance:"
 msgstr ""
 
 #. translators: 1: Number of autoloaded options. 2: Size of autoloaded options.
-#: includes/admin/dashboard.php:824
+#: includes/admin/dashboard.php:836
 #, php-format
 msgid "Your site has %1$s autoloaded options (size: %2$s) in the options table, which could cause your site to be slow. You can reduce the number of autoloaded options by cleaning up your site's options table."
 msgstr ""
 
-#: includes/admin/dashboard.php:881
+#: includes/admin/dashboard.php:893
 msgid "Settings"
 msgstr ""
 
-#: includes/admin/dashboard.php:884
+#: includes/admin/dashboard.php:896
 msgid "Get Premium"
 msgstr ""
 
@@ -262,7 +266,7 @@ msgid "<strong>Powered Cache:</strong> One or more plugins have been activated o
 msgstr ""
 
 #: includes/admin/notices.php:387
-#: assets/js/admin/settings-app/index.js:2134
+#: assets/js/admin/settings-app/index.js:2135
 msgid "Purge Cache"
 msgstr ""
 
@@ -305,15 +309,15 @@ msgstr ""
 msgid "Loading Powered Cache settings..."
 msgstr ""
 
-#: includes/classes/AdvancedCache.php:106
+#: includes/classes/AdvancedCache.php:118
 msgid "Purge Page Cache [Network Wide - All Sites]"
 msgstr ""
 
-#: includes/classes/AdvancedCache.php:117
+#: includes/classes/AdvancedCache.php:129
 msgid "Purge Page Cache"
 msgstr ""
 
-#: includes/classes/AdvancedCache.php:127
+#: includes/classes/AdvancedCache.php:139
 msgid "Purge Current Page"
 msgstr ""
 
@@ -341,70 +345,70 @@ msgstr ""
 msgid "Purge Cloudflare Cache"
 msgstr ""
 
-#: includes/classes/MetaBox.php:153
+#: includes/classes/MetaBox.php:156
 msgid "Powered Cache Status"
 msgstr ""
 
-#: includes/classes/MetaBox.php:155
+#: includes/classes/MetaBox.php:158
 #: assets/js/admin/metabox.js:54
 msgid "Don't cache this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:161
+#: includes/classes/MetaBox.php:164
 msgid "Disable Lazy Load"
 msgstr ""
 
-#: includes/classes/MetaBox.php:163
+#: includes/classes/MetaBox.php:166
 #: assets/js/admin/metabox.js:66
 msgid "Disable lazy loading for this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:169
-#: includes/classes/MetaBox.php:171
+#: includes/classes/MetaBox.php:172
+#: includes/classes/MetaBox.php:174
 msgid "Disable CSS optimization (minify/concat) for this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:177
-#: includes/classes/MetaBox.php:179
+#: includes/classes/MetaBox.php:180
+#: includes/classes/MetaBox.php:182
 msgid "Disable JS optimization (minify/concat) for this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:185
+#: includes/classes/MetaBox.php:188
 #: assets/js/admin/metabox.js:104
 msgid "Disable JS defer for this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:187
+#: includes/classes/MetaBox.php:190
 msgid "Disable JS Defer"
 msgstr ""
 
-#: includes/classes/MetaBox.php:193
+#: includes/classes/MetaBox.php:196
 #: assets/js/admin/metabox.js:116
 msgid "Disable JS delay for this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:195
+#: includes/classes/MetaBox.php:198
 msgid "Disable JS Delay"
 msgstr ""
 
-#: includes/classes/MetaBox.php:204
-#: includes/classes/MetaBox.php:206
+#: includes/classes/MetaBox.php:207
+#: includes/classes/MetaBox.php:209
 msgid "Disable Critical CSS on this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:210
-#: includes/classes/MetaBox.php:212
+#: includes/classes/MetaBox.php:213
+#: includes/classes/MetaBox.php:215
 #: assets/js/admin/metabox.js:142
 msgid "Generate specific Critical CSS"
 msgstr ""
 
-#: includes/classes/MetaBox.php:220
-#: includes/classes/MetaBox.php:222
+#: includes/classes/MetaBox.php:223
+#: includes/classes/MetaBox.php:225
 msgid "Disable UCSS on this post"
 msgstr ""
 
-#: includes/classes/MetaBox.php:226
-#: includes/classes/MetaBox.php:228
+#: includes/classes/MetaBox.php:229
+#: includes/classes/MetaBox.php:231
 #: assets/js/admin/metabox.js:170
 msgid "Generate specific UCSS"
 msgstr ""
@@ -413,8 +417,21 @@ msgstr ""
 msgid "Purge Object Cache"
 msgstr ""
 
-#: includes/classes/Preloader.php:110
+#: includes/classes/Preloader.php:130
 msgid "Preload Cache"
+msgstr ""
+
+#: includes/classes/SettingsRestController.php:175
+msgid "Enable page cache before rebuilding the preload list."
+msgstr ""
+
+#: includes/classes/SettingsRestController.php:178
+msgid "Could not schedule the preload rebuild."
+msgstr ""
+
+#: includes/classes/SettingsRestController.php:190
+#: assets/js/admin/settings-app/index.js:2926
+msgid "This preload runs in WP-CLI. Stop it in the terminal."
 msgstr ""
 
 #. translators: %1$s plugin name,  %2$s conflicted feature name (Eg lazyload)
@@ -444,51 +461,51 @@ msgstr ""
 msgid "All languages"
 msgstr ""
 
-#: includes/utils.php:242
+#: includes/utils.php:243
 msgid "Blocking – (default)"
 msgstr ""
 
-#: includes/utils.php:243
+#: includes/utils.php:244
 msgid "Non-blocking using async"
 msgstr ""
 
-#: includes/utils.php:244
+#: includes/utils.php:245
 msgid "Non-blocking using defer"
 msgstr ""
 
-#: includes/utils.php:245
+#: includes/utils.php:246
 msgid "Delayed for user interaction"
 msgstr ""
 
-#: includes/utils.php:270
+#: includes/utils.php:271
 #: assets/js/admin/settings-app/index.js:1475
 msgid "All files"
 msgstr ""
 
-#: includes/utils.php:271
+#: includes/utils.php:272
 #: assets/js/admin/settings-app/index.js:1476
 msgid "Images"
 msgstr ""
 
-#: includes/utils.php:272
+#: includes/utils.php:273
 #: assets/js/admin/settings-app/index.js:1477
 msgid "JavaScript"
 msgstr ""
 
-#: includes/utils.php:273
+#: includes/utils.php:274
 #: assets/js/admin/settings-app/index.js:1478
 msgid "CSS"
 msgstr ""
 
-#: includes/utils.php:309
+#: includes/utils.php:310
 msgid "Daily"
 msgstr ""
 
-#: includes/utils.php:310
+#: includes/utils.php:311
 msgid "Weekly"
 msgstr ""
 
-#: includes/utils.php:311
+#: includes/utils.php:312
 msgid "Monthly"
 msgstr ""
 
@@ -748,12 +765,12 @@ msgid "Service"
 msgstr ""
 
 #: assets/js/admin/settings-app/index.js:951
-#: assets/js/admin/settings-app/index.js:2921
+#: assets/js/admin/settings-app/index.js:3607
 msgid "Enabled"
 msgstr ""
 
 #: assets/js/admin/settings-app/index.js:952
-#: assets/js/admin/settings-app/index.js:2922
+#: assets/js/admin/settings-app/index.js:3608
 msgid "Disabled"
 msgstr ""
 
@@ -844,6 +861,7 @@ msgid "Successful runs"
 msgstr ""
 
 #: assets/js/admin/settings-app/index.js:1112
+#: assets/js/admin/settings-app/index.js:2832
 msgid "Errors"
 msgstr ""
 
@@ -899,13 +917,13 @@ msgid "Upgrade to enable this control and the full Premium optimization toolkit.
 msgstr ""
 
 #: assets/js/admin/settings-app/index.js:1442
-#: assets/js/admin/settings-app/index.js:2886
+#: assets/js/admin/settings-app/index.js:3572
 msgid "Upgrade"
 msgstr ""
 
 #: assets/js/admin/settings-app/index.js:1455
-#: assets/js/admin/settings-app/index.js:1892
-#: assets/js/admin/settings-app/index.js:2994
+#: assets/js/admin/settings-app/index.js:1893
+#: assets/js/admin/settings-app/index.js:3680
 msgid "Premium"
 msgstr ""
 
@@ -961,359 +979,695 @@ msgstr ""
 msgid "Clear saved value"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1810
+#: assets/js/admin/settings-app/index.js:1811
 msgid "Enable the parent setting to edit this option."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1885
+#: assets/js/admin/settings-app/index.js:1886
 msgid "Section summary"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1888
+#: assets/js/admin/settings-app/index.js:1889
 msgid "settings"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1897
+#: assets/js/admin/settings-app/index.js:1898
 msgid "checks"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1928
-#: assets/js/admin/settings-app/index.js:2966
+#: assets/js/admin/settings-app/index.js:1929
+#: assets/js/admin/settings-app/index.js:3652
 msgid "License"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1931
+#: assets/js/admin/settings-app/index.js:1932
 msgid "Manage Premium license activation for this site."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1936
+#: assets/js/admin/settings-app/index.js:1937
 msgid "License summary"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1940
+#: assets/js/admin/settings-app/index.js:1941
 msgid "Active"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1941
+#: assets/js/admin/settings-app/index.js:1942
 msgid "Inactive"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1947
+#: assets/js/admin/settings-app/index.js:1948
 msgid "Activation"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1962
-#: assets/js/admin/settings-app/index.js:1981
+#: assets/js/admin/settings-app/index.js:1963
+#: assets/js/admin/settings-app/index.js:1982
 msgid "License Key"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1970
+#: assets/js/admin/settings-app/index.js:1971
 msgid "Enter your Premium license key to receive updates and unlock licensed services."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1993
+#: assets/js/admin/settings-app/index.js:1994
 msgid "Deactivate License"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:1994
+#: assets/js/admin/settings-app/index.js:1995
 msgid "Activate License"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2031
+#: assets/js/admin/settings-app/index.js:2032
 msgid "Run Database Cleanup"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2034
+#: assets/js/admin/settings-app/index.js:2035
 msgid "Start the selected cleanup tasks once in the background. Scheduled cleanup is a separate Premium feature."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2038
+#: assets/js/admin/settings-app/index.js:2039
 msgid "Select at least one cleanup task above before starting a database cleanup."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2055
+#: assets/js/admin/settings-app/index.js:2056
 msgid "Save & Run Cleanup"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2056
+#: assets/js/admin/settings-app/index.js:2057
 msgid "Run Cleanup Now"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2070
+#: assets/js/admin/settings-app/index.js:2071
 msgid "Reset Powered Cache settings to their defaults? This cannot be undone."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2083
+#: assets/js/admin/settings-app/index.js:2084
 msgid "Settings tools"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2087
+#: assets/js/admin/settings-app/index.js:2088
 msgid "Export Settings"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2089
+#: assets/js/admin/settings-app/index.js:2090
 msgid "Download a portable JSON backup without sensitive credentials."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2103
+#: assets/js/admin/settings-app/index.js:2104
 msgid "Export JSON"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2110
+#: assets/js/admin/settings-app/index.js:2111
 msgid "Import Settings"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2112
+#: assets/js/admin/settings-app/index.js:2113
 msgid "Restore a Powered Cache JSON export without removing data added by extensions."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2127
+#: assets/js/admin/settings-app/index.js:2128
 msgid "Import JSON"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2136
+#: assets/js/admin/settings-app/index.js:2137
 msgid "Clear generated cache files and object cache entries."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2149
+#: assets/js/admin/settings-app/index.js:2150
 msgid "Regenerate Configuration"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2151
+#: assets/js/admin/settings-app/index.js:2152
 msgid "Rewrite WP_CACHE, advanced-cache.php and object-cache.php from the saved settings, for example after another cache plugin was removed."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2162
-#: assets/js/admin/settings-app/index.js:2179
+#: assets/js/admin/settings-app/index.js:2163
+#: assets/js/admin/settings-app/index.js:2180
 msgid "Reset Settings"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2164
+#: assets/js/admin/settings-app/index.js:2165
 msgid "Restore default settings while keeping the plugin installed."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2198
+#: assets/js/admin/settings-app/index.js:2199
 msgid "Unlock more performance with Premium"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2201
+#: assets/js/admin/settings-app/index.js:2202
 msgid "Keep the familiar Powered Cache workflow while Premium automates the most time-consuming optimization work."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2208
+#: assets/js/admin/settings-app/index.js:2209
 msgid "Powered Cache Free"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2210
+#: assets/js/admin/settings-app/index.js:2211
 msgid "Full-page caching and cache delivery controls"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2211
+#: assets/js/admin/settings-app/index.js:2212
 msgid "File, media, CDN, and database tools"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2213
+#: assets/js/admin/settings-app/index.js:2214
 msgid "Manual control over essential performance settings"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2218
-#: assets/js/admin/settings-app/index.js:2967
+#: assets/js/admin/settings-app/index.js:2219
+#: assets/js/admin/settings-app/index.js:3653
 msgid "Premium Features"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2221
+#: assets/js/admin/settings-app/index.js:2222
 msgid "Generate Critical CSS and remove unused CSS automatically"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2226
+#: assets/js/admin/settings-app/index.js:2227
 msgid "Detect and prioritize LCP resources"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2228
+#: assets/js/admin/settings-app/index.js:2229
 msgid "Optimize and deliver images globally without using your server resources"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2233
+#: assets/js/admin/settings-app/index.js:2234
 msgid "Discover and preload URLs from XML sitemaps"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2234
+#: assets/js/admin/settings-app/index.js:2235
 msgid "Run database cleanups on a schedule"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2235
+#: assets/js/admin/settings-app/index.js:2236
 msgid "Unlock Premium integrations"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2237
+#: assets/js/admin/settings-app/index.js:2238
 msgid "Get priority support from the Powered Cache team"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2243
+#: assets/js/admin/settings-app/index.js:2244
 msgid "Every Premium plan includes all features listed above."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2246
+#: assets/js/admin/settings-app/index.js:2247
 msgid "Close"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2254
+#: assets/js/admin/settings-app/index.js:2255
 msgid "Get Powered Cache Premium"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2305
+#. translators: %s: number of pages.
+#: assets/js/admin/settings-app/index.js:2286
+#, js-format
+msgid "%s page could not be loaded"
+msgid_plural "%s pages could not be loaded"
+msgstr[0] ""
+msgstr[1] ""
+
+#: assets/js/admin/settings-app/index.js:2294
+msgid "Your server returned an error or did not answer in time. These pages are tried again on the next preload."
+msgstr ""
+
+#. translators: %s: number of links.
+#: assets/js/admin/settings-app/index.js:2303
+#, js-format
+msgid "%s link leads to a missing page"
+msgid_plural "%s links lead to missing pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: assets/js/admin/settings-app/index.js:2311
+msgid "These addresses show a “page not found” error. Fix or remove them in your menus, sitemap or additional URLs."
+msgstr ""
+
+#. translators: %s: number of links.
+#: assets/js/admin/settings-app/index.js:2320
+#, js-format
+msgid "%s link redirects to another address"
+msgid_plural "%s links redirect to other addresses"
+msgstr[0] ""
+msgstr[1] ""
+
+#: assets/js/admin/settings-app/index.js:2328
+msgid "This is usually fine, for example for old or shortened links. Only the page they lead to can be cached."
+msgstr ""
+
+#. translators: %s: number of pages.
+#: assets/js/admin/settings-app/index.js:2337
+#, js-format
+msgid "%s page cannot be cached"
+msgid_plural "%s pages cannot be cached"
+msgstr[0] ""
+msgstr[1] ""
+
+#: assets/js/admin/settings-app/index.js:2345
+msgid "These pages loaded but asked not to be cached. This is normal for carts, forms and pages that change for every visitor."
+msgstr ""
+
+#. translators: %s: number of pages.
+#: assets/js/admin/settings-app/index.js:2354
+#, js-format
+msgid "%s page is excluded in your settings"
+msgid_plural "%s pages are excluded in your settings"
+msgstr[0] ""
+msgstr[1] ""
+
+#: assets/js/admin/settings-app/index.js:2362
+msgid "Pages that match your cache exclusions are never preloaded."
+msgstr ""
+
+#. translators: %s: time of day.
+#: assets/js/admin/settings-app/index.js:2397
+#, js-format
+msgid "Your server is busy, so preloading takes a break. It continues automatically around %s."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2403
+msgid "Your server is busy, so preloading takes a break. It continues automatically."
+msgstr ""
+
+#. translators: %s: time of day.
+#: assets/js/admin/settings-app/index.js:2410
+#, js-format
+msgid "A page did not answer in time. It is tried again around %s."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2416
+msgid "A page did not answer in time. It is tried again shortly."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2417
+msgid "Other background tasks run first. Preloading continues right after them."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2421
+msgid "Preloading continues the next time WordPress runs background tasks, usually within a minute."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2432
+msgid "Preloading is paused for a moment"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2433
+msgid "Preloading your pages"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2437
+msgid "Finding your pages and preloading them as they are found."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2441
+msgid "All pages are found. Preloading the rest."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2447
+msgid "Starting a full preload"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2448
+msgid "It begins the next time WordPress runs background tasks, usually within a minute."
+msgstr ""
+
+#. translators: %s: number of pages.
+#: assets/js/admin/settings-app/index.js:2459
+#, js-format
+msgid "Refreshing %s updated page"
+msgid_plural "Refreshing %s updated pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: assets/js/admin/settings-app/index.js:2469
+msgid "Pages are preloaded again after they change or their cache expires."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2478
+msgid "Page cache is off"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2479
+msgid "Preloading fills the page cache. Turn on page cache to use it."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2489
+msgid "The cache was cleared"
+msgstr ""
+
+#. translators: %s: date and time.
+#: assets/js/admin/settings-app/index.js:2492
+#, js-format
+msgid "The whole page cache was cleared on %s and has not been preloaded since. Use Preload all pages now to warm it."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2503
+msgid "The last full preload was stopped"
+msgstr ""
+
+#. translators: %s: date and time.
+#: assets/js/admin/settings-app/index.js:2506
+#, js-format
+msgid "It was stopped on %s before every page was checked. Use Preload all pages now to preload the rest."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2519
+msgid "Preloading finished with some errors"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2520
+msgid "Your pages are preloaded"
+msgstr ""
+
+#. translators: %s: date and time.
+#: assets/js/admin/settings-app/index.js:2523
+#, js-format
+msgid "The last full preload finished on %s."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2531
+msgid "Automatic preloading is off"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2532
+msgid "Turn on “Warm cache automatically” below so visitors get cached pages sooner."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2540
+msgid "No full preload yet"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2541
+msgid "Use “Preload all pages now” to fill the cache for your whole site."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2558
+msgid "Changed pages are preloaded again automatically."
+msgstr ""
+
+#. translators: %s: date and time.
+#: assets/js/admin/settings-app/index.js:2565
+#, js-format
+msgid "Next full preload: %s."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2568
+msgid "All pages are preloaded once a day."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2572
+msgid "All pages are preloaded again after the whole cache is cleared."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2575
+msgid "Full preloads run only when you start one."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2655
+msgid "Could not load preload status."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2679
+msgid "Full preload started. This status updates while it runs."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2685
+msgid "Could not start the full preload."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2697
+msgid "Preload stopped. Pages that were already preloaded stay cached."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2705
+msgid "Could not stop the preload."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2716
+msgid "Checking preload status…"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2726
+msgid "This preload so far"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2733
+msgid "Before the preload was stopped"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2734
+msgid "Last full preload"
+msgstr ""
+
+#. translators: %s: number of days.
+#: assets/js/admin/settings-app/index.js:2739
+#, js-format
+msgid "Last %s day"
+msgid_plural "Last %s days"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: 1: pages checked, 2: estimated pages in this preload.
+#: assets/js/admin/settings-app/index.js:2766
+#, js-format
+msgid "%1$s of about %2$s pages checked"
+msgstr ""
+
+#. translators: 1: pages checked, 2: pages in this preload.
+#: assets/js/admin/settings-app/index.js:2773
+#, js-format
+msgid "%1$s of %2$s pages checked"
+msgstr ""
+
+#. translators: %s: number of pages.
+#: assets/js/admin/settings-app/index.js:2780
+#, js-format
+msgid "%s page checked so far"
+msgid_plural "%s pages checked so far"
+msgstr[0] ""
+msgstr[1] ""
+
+#: assets/js/admin/settings-app/index.js:2790
+msgid "Preload status"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2814
+msgid "Ready for visitors"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2817
+msgid "Preloaded or already cached."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2823
+msgid "Not preloaded"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2827
+msgid "See the reasons below."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2828
+msgid "Every page could be preloaded."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2837
+msgid "Tried again on the next preload."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2841
+msgid "Every page answered."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2850
+msgid "Why were some pages not preloaded?"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2862
+msgid "Recent examples:"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2884
+msgid "Missing, redirecting and uncacheable pages are checked again after a week, or right away when you preload all pages."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2898
+msgid "Starting…"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2899
+msgid "Preload all pages now"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2910
+msgid "Stopping…"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2911
+msgid "Stop preload"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2921
+msgid "Refresh"
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2934
+msgid "Checks every page again, including pages skipped earlier, and preloads those that are not cached. Your current cache is kept."
+msgstr ""
+
+#: assets/js/admin/settings-app/index.js:2990
 msgid "Settings could not be loaded."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2410
+#: assets/js/admin/settings-app/index.js:3095
 msgid "Autoloaded options could affect persistent object cache performance."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2425
+#: assets/js/admin/settings-app/index.js:3110
 msgid "Autoloaded options could not be checked before enabling this object cache backend."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2563
+#: assets/js/admin/settings-app/index.js:3248
 msgid "Settings could not be saved."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2582
+#: assets/js/admin/settings-app/index.js:3267
 msgid "Apply site defaults? Unsaved changes will be replaced by the site-aware defaults."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2609
+#: assets/js/admin/settings-app/index.js:3294
 msgid "The site defaults were applied. You can customize any setting."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2620
+#: assets/js/admin/settings-app/index.js:3305
 msgid "The site defaults could not be applied."
 msgstr ""
 
 #. translators: %s: CSS optimization service label.
-#: assets/js/admin/settings-app/index.js:2660
+#: assets/js/admin/settings-app/index.js:3345
 #, js-format
 msgid "%s generation has started."
 msgstr ""
 
 #. translators: %s: CSS optimization service label.
-#: assets/js/admin/settings-app/index.js:2679
+#: assets/js/admin/settings-app/index.js:3364
 #, js-format
 msgid "%s generation could not be started."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2738
+#: assets/js/admin/settings-app/index.js:3423
 msgid "Compatibility safeguard paused."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2739
+#: assets/js/admin/settings-app/index.js:3424
 msgid "Compatibility safeguard resumed."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2745
+#: assets/js/admin/settings-app/index.js:3430
 msgid "Compatibility safeguard could not be updated."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2757
+#: assets/js/admin/settings-app/index.js:3442
 msgid "Loading settings..."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2765
+#: assets/js/admin/settings-app/index.js:3450
 msgid "Settings manifest is not available."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2842
+#: assets/js/admin/settings-app/index.js:3528
 msgid "Performance Control Center"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2846
+#: assets/js/admin/settings-app/index.js:3532
 msgid "Configure cache, optimization, media delivery, and integrations from one focused screen."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2854
+#: assets/js/admin/settings-app/index.js:3540
 msgid "Plan status"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2858
+#: assets/js/admin/settings-app/index.js:3544
 msgid "Premium plan"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2859
+#: assets/js/admin/settings-app/index.js:3545
 msgid "Free plan"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2864
+#: assets/js/admin/settings-app/index.js:3550
 msgid "Advanced optimization controls are unlocked."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2868
-#: assets/js/admin/settings-app/index.js:2959
+#: assets/js/admin/settings-app/index.js:3554
+#: assets/js/admin/settings-app/index.js:3645
 msgid "Premium features are shown next to related settings."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2877
+#: assets/js/admin/settings-app/index.js:3563
 msgid "Documentation"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2910
+#: assets/js/admin/settings-app/index.js:3596
 msgid "Settings overview"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2913
+#: assets/js/admin/settings-app/index.js:3599
 msgid "HTML cache delivery for anonymous visits."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2917
+#: assets/js/admin/settings-app/index.js:3603
 msgid "Page Cache"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2926
+#: assets/js/admin/settings-app/index.js:3612
 msgid "Persistent backend for dynamic WordPress data."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2930
+#: assets/js/admin/settings-app/index.js:3616
 msgid "Object Cache"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2939
+#: assets/js/admin/settings-app/index.js:3625
 msgid "Off"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2943
+#: assets/js/admin/settings-app/index.js:3629
 msgid "Core optimizations currently switched on."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2947
+#: assets/js/admin/settings-app/index.js:3633
 msgid "Active Controls"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2955
+#: assets/js/admin/settings-app/index.js:3641
 msgid "Premium optimizations are available on this site."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2995
+#: assets/js/admin/settings-app/index.js:3681
 msgid "Unlock the high-impact optimization layer"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:2997
+#: assets/js/admin/settings-app/index.js:3683
 msgid "Add Critical CSS, unused CSS cleanup, LCP optimization, and image delivery without changing how you manage the plugin."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:3008
+#: assets/js/admin/settings-app/index.js:3694
 msgid "Compare Premium"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:3020
+#: assets/js/admin/settings-app/index.js:3706
 msgid "Settings sections"
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:3061
+#: assets/js/admin/settings-app/index.js:3747
 msgid "You have unsaved changes."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:3062
+#: assets/js/admin/settings-app/index.js:3748
 msgid "All changes saved."
 msgstr ""
 
-#: assets/js/admin/settings-app/index.js:3070
+#: assets/js/admin/settings-app/index.js:3756
 msgid "Save Settings"
 msgstr ""
