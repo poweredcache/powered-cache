@@ -128,6 +128,9 @@ class FullPreload_Tests extends TestCase {
 		\WP_Mock::userFunction( 'PoweredCache\Utils\get_settings', [ 'return' => $settings ] );
 		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
 		\WP_Mock::userFunction( 'get_current_blog_id', [ 'return' => 1 ] );
+		if ( ! function_exists( 'wp_cache_delete' ) ) {
+			\WP_Mock::userFunction( 'wp_cache_delete' );
+		}
 		\WP_Mock::userFunction( 'wp_generate_uuid4', [ 'return' => 'run-1' ] );
 		\WP_Mock::userFunction(
 			'has_filter',
@@ -445,6 +448,80 @@ class FullPreload_Tests extends TestCase {
 		$this->run_actions();
 
 		$this->assertSame( [ [ 'https://example.test/', 'https://example.test/post-1/', 'https://example.test/de/' ] ], $this->batches );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * Stopping while a step holds the run lock leaves a request, which ends the run before it does more work.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_stop_while_a_step_holds_the_lock_ends_the_run() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->never();
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+		\WP_Mock::userFunction( 'wp_unschedule_hook' );
+		$lock          = '1';
+		$wpdb          = \Mockery::mock();
+		$wpdb->dbname  = 'test';
+		$wpdb->options = 'wp_options';
+		$wpdb->shouldReceive( 'prepare' )->andReturnUsing(
+			static function ( $query ) {
+				return $query;
+			}
+		);
+		$wpdb->shouldReceive( 'get_var' )->andReturnUsing(
+			static function ( $query ) use ( &$lock ) {
+				return false !== strpos( $query, 'GET_LOCK' ) ? $lock : '1';
+			}
+		);
+		$GLOBALS['wpdb'] = $wpdb;
+		$this->assertTrue( FullPreload::start() );
+
+		$lock = '0';
+		FullPreload::stop();
+		$this->assertSame( 'run-1', $this->options['powered_cache_full_preload_cancel'] );
+		$this->assertFalse( FullPreload::get_status()['running'] );
+
+		$lock = '1';
+		$this->run_actions();
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_cancel', $this->options );
+		$this->assertSame( [], $this->batches );
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * A stop that arrives while a step is working ends the run when that step finishes, without saving it.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_stop_during_a_step_ends_the_run_when_the_step_finishes() {
+		$preloader = \Mockery::mock( Preloader::class );
+		$preloader->shouldReceive( 'prepare_preload_home_urls' )->once()->andReturnUsing(
+			function () {
+				// Another process asks to stop while this step discovers URLs.
+				$this->options['powered_cache_full_preload_cancel'] = 'run-1';
+				return [ 'https://example.test/' ];
+			}
+		);
+		$preloader->shouldReceive( 'filter_preload_urls' )->andReturnUsing(
+			static function ( $urls ) {
+				return $urls;
+			}
+		);
+		$this->harness( $this->settings(), $preloader );
+		\WP_Mock::userFunction( 'as_unschedule_all_actions' );
+
+		FullPreload::start();
+		$this->run_actions( 1 );
+
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_state', $this->options );
+		$this->assertArrayNotHasKey( 'powered_cache_full_preload_cancel', $this->options );
+		$this->assertSame( [], $this->actions );
 		$this->assertConditionsMet();
 	}
 

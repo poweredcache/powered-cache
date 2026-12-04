@@ -212,6 +212,15 @@ class Preloader {
 	}
 
 	/**
+	 * Remove a full preload requested from the admin bar that has not started yet.
+	 */
+	public static function cancel_manual_preload() {
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( self::MANUAL_PRELOAD_HOOK, [], ActionSchedulerProcess::ACTION_SCHEDULER_GROUP );
+		}
+	}
+
+	/**
 	 * Rebuild and dispatch the manual preload queue in Action Scheduler.
 	 *
 	 * @param string $language Selected language, or an empty string for all languages.

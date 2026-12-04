@@ -2550,6 +2550,7 @@ const PreloadStatus = ({ savedSettings }) => {
 	const [stats, setStats] = useState(null);
 	const [refresh, setRefresh] = useState(0);
 	const [rebuilding, setRebuilding] = useState(false);
+	const [stopping, setStopping] = useState(false);
 	const [notice, setNotice] = useState('');
 	const [error, setError] = useState('');
 	const {
@@ -2647,6 +2648,25 @@ const PreloadStatus = ({ savedSettings }) => {
 				);
 			})
 			.finally(() => setRebuilding(false));
+	};
+
+	const stop = () => {
+		setStopping(true);
+		setNotice('');
+		apiFetch({ path: route('/settings/preload-cancel'), method: 'POST' })
+			.then(() => {
+				setNotice(
+					__(
+						'Preload stopped. Pages that were already preloaded stay cached.',
+						'powered-cache',
+					),
+				);
+				setRefresh((value) => value + 1);
+			})
+			.catch((failure) => {
+				setNotice(failure.message || __('Could not stop the preload.', 'powered-cache'));
+			})
+			.finally(() => setStopping(false));
 	};
 
 	const full = stats?.full;
@@ -2836,6 +2856,18 @@ const PreloadStatus = ({ savedSettings }) => {
 									: __('Preload all pages now', 'powered-cache')}
 							</Button>
 						)}
+						{((full?.running && !run?.cli) || full?.starting) && (
+							<Button
+								variant="secondary"
+								isDestructive
+								disabled={stopping}
+								onClick={stop}
+							>
+								{stopping
+									? __('Stopping…', 'powered-cache')
+									: __('Stop preload', 'powered-cache')}
+							</Button>
+						)}
 						<Button
 							variant="tertiary"
 							onClick={() => {
@@ -2846,6 +2878,14 @@ const PreloadStatus = ({ savedSettings }) => {
 							{__('Refresh', 'powered-cache')}
 						</Button>
 					</p>
+					{full?.running && run?.cli && (
+						<p className="pc-preload-status__hint">
+							{__(
+								'This preload runs in WP-CLI. Stop it in the terminal.',
+								'powered-cache',
+							)}
+						</p>
+					)}
 					{stats?.can_rebuild && !full?.running && !full?.starting && (
 						<p className="pc-preload-status__hint">
 							{__(

@@ -102,6 +102,15 @@ class SettingsRestController {
 				'permission_callback' => array( $this, 'can_read_manifest' ),
 			)
 		);
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/settings/preload-cancel',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'cancel_preload' ),
+				'permission_callback' => array( $this, 'can_read_manifest' ),
+			)
+		);
 	}
 
 	/**
@@ -166,6 +175,20 @@ class SettingsRestController {
 			return new \WP_Error( 'powered_cache_preload_rebuild_failed', __( 'Could not schedule the preload rebuild.', 'powered-cache' ), [ 'status' => 503 ] );
 		}
 		return [ 'scheduled' => true ];
+	}
+
+	/**
+	 * Stop the full preload, including one queued to start. Pages already preloaded stay cached.
+	 *
+	 * @return array|\WP_Error
+	 */
+	public function cancel_preload() {
+		if ( FullPreload::is_cli_running() ) {
+			return new \WP_Error( 'powered_cache_preload_cli', __( 'This preload runs in WP-CLI. Stop it in the terminal.', 'powered-cache' ), [ 'status' => 409 ] );
+		}
+		Preloader::cancel_manual_preload();
+		FullPreload::stop();
+		return [ 'stopped' => true ];
 	}
 
 	/**

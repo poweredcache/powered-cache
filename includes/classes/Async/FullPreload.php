@@ -24,6 +24,7 @@ class FullPreload {
 	private const STATE_OPTION    = 'powered_cache_full_preload_state';
 	private const LAST_RUN_OPTION = 'powered_cache_full_preload_last_run';
 	private const FOREGROUND_RUN  = 'powered_cache_full_preload_foreground';
+	private const CANCEL_OPTION   = 'powered_cache_full_preload_cancel';
 	private const CHUNK_SIZE      = 50;
 	private const RECOVERY_TIME   = 60;
 
@@ -163,7 +164,7 @@ class FullPreload {
 	public static function cancel( $automatic_only = false ) {
 		self::on_scheduler_site(
 			static function ( $switched ) use ( $automatic_only ) {
-				self::locked(
+				$cancelled = self::locked(
 					static function () use ( $automatic_only, $switched ) {
 						$state = get_option( self::STATE_OPTION, [] );
 						if ( ! $automatic_only || ! empty( $state['automatic'] ) ) {
@@ -178,8 +179,27 @@ class FullPreload {
 						return true;
 					}
 				);
+				// A step holds the lock for up to a few seconds. It ends the run when it sees this request.
+				if ( null === $cancelled ) {
+					$state = get_option( self::STATE_OPTION, [] );
+					if ( $state && ( ! $automatic_only || ! empty( $state['automatic'] ) ) ) {
+						update_option( self::CANCEL_OPTION, $state['id'], false );
+					}
+				}
 			}
 		);
+	}
+
+	/**
+	 * Stop the full preload, including one that is queued to start, as the Stop preload button does.
+	 */
+	public static function stop() {
+		self::on_scheduler_site(
+			static function () {
+				wp_unschedule_hook( self::START_HOOK );
+			}
+		);
+		self::cancel();
 	}
 
 	/**
@@ -316,7 +336,8 @@ class FullPreload {
 		return self::on_scheduler_site(
 			static function () {
 				$state  = get_option( self::STATE_OPTION, [] );
-				if ( $state && self::end_abandoned( $state ) ) {
+				// A run that is being stopped ends when its current step does.
+				if ( $state && ( self::end_abandoned( $state ) || self::cancel_requested( $state ) ) ) {
 					$state = [];
 				}
 				$status = [
@@ -342,6 +363,7 @@ class FullPreload {
 					'processed'   => $state['processed'] + array_sum( $counts ),
 					'pending'     => $pending,
 					'estimate'    => (int) ( $state['estimate'] ?? 0 ),
+					'cli'         => ! empty( $state['foreground'] ),
 					'results'     => $results,
 					'waiting'     => $state['waiting'],
 					'next_check'  => (int) ceil( $state['due'] ),
@@ -444,6 +466,11 @@ class FullPreload {
 				if ( ! $state || $state['id'] !== $id || $state['step'] !== $step ) {
 					return true;
 				}
+				if ( self::cancel_requested( $state ) ) {
+					self::clear_run();
+					self::log_run( $state, 'Cancelled.' );
+					return true;
+				}
 				$settings = array_replace( get_cache_settings(), $state['settings'] );
 				if ( ! self::can_run( $settings, $state['automatic'] ) ) {
 					self::clear_run();
@@ -469,6 +496,12 @@ class FullPreload {
 					foreach ( $limits as $hook => $callback ) {
 						remove_filter( $hook, $callback, PHP_INT_MAX );
 					}
+				}
+				// The run may have been stopped while this step was working.
+				if ( self::cancel_requested( $checkpoint ) ) {
+					self::clear_run();
+					self::log_run( $checkpoint, 'Cancelled.' );
+					return true;
 				}
 				if ( 'complete' === $state['phase'] ) {
 					self::log_run( $checkpoint, 'Finished processing the run.' );
@@ -903,6 +936,19 @@ class FullPreload {
 	}
 
 	/**
+	 * Whether someone stopped this run while a step held the lock.
+	 *
+	 * @param array $state Run checkpoint.
+	 * @return bool
+	 */
+	private static function cancel_requested( array $state ) {
+		// Another process writes the request, so skip this request's cached copy and cached absence.
+		wp_cache_delete( self::CANCEL_OPTION, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		return get_option( self::CANCEL_OPTION, '' ) === $state['id'];
+	}
+
+	/**
 	 * Whether a WP-CLI run lost its process, which refreshes the heartbeat while it runs.
 	 *
 	 * @param array $state Run checkpoint.
@@ -1096,6 +1142,7 @@ class FullPreload {
 	 */
 	private static function clear_run() {
 		delete_option( self::STATE_OPTION );
+		delete_option( self::CANCEL_OPTION );
 		wp_clear_scheduled_hook( self::RECOVERY_HOOK );
 	}
 

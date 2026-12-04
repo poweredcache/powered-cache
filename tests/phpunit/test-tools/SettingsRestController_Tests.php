@@ -23,6 +23,84 @@ class SettingsRestController_Tests extends TestCase {
 	);
 
 	/**
+	 * Stop preload ends a background run and a queued start, but leaves a WP-CLI run to its terminal.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_cancel_preload_stops_background_runs_only() {
+		$cli       = true;
+		$calls     = [];
+		$patches   = [];
+		$patches[] = \Patchwork\redefine(
+			Async\FullPreload::class . '::is_cli_running',
+			static function () use ( &$cli ) {
+				return $cli;
+			}
+		);
+		$patches[] = \Patchwork\redefine(
+			Async\FullPreload::class . '::stop',
+			static function () use ( &$calls ) {
+				$calls[] = 'stop';
+			}
+		);
+		$patches[] = \Patchwork\redefine(
+			Preloader::class . '::cancel_manual_preload',
+			static function () use ( &$calls ) {
+				$calls[] = 'cancel_manual_preload';
+			}
+		);
+		\WP_Mock::userFunction( '__', [ 'return_arg' => 0 ] );
+		if ( ! class_exists( 'WP_Error' ) ) {
+			$error = new class() {
+				/**
+				 * Error data.
+				 *
+				 * @var mixed
+				 */
+				public $data;
+
+				/**
+				 * Keep the error data.
+				 *
+				 * @param string $code Error code.
+				 * @param string $message Error message.
+				 * @param mixed  $data Error data.
+				 */
+				public function __construct( $code = '', $message = '', $data = null ) {
+					$this->data = $data;
+				}
+
+				/**
+				 * Return the error data.
+				 *
+				 * @return mixed
+				 */
+				public function get_error_data() {
+					return $this->data;
+				}
+			};
+			class_alias( get_class( $error ), 'WP_Error' );
+		}
+		$controller = new SettingsRestController();
+
+		try {
+			$refused = $controller->cancel_preload();
+			$cli     = false;
+			$stopped = $controller->cancel_preload();
+		} finally {
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
+		}
+
+		$this->assertInstanceOf( \WP_Error::class, $refused );
+		$this->assertSame( 409, $refused->get_error_data()['status'] );
+		$this->assertSame( [ 'stopped' => true ], $stopped );
+		$this->assertSame( [ 'cancel_manual_preload', 'stop' ], $calls );
+	}
+
+	/**
 	 * Cases for the starting flag: [run active, admin-bar job queued, start event scheduled, expected].
 	 *
 	 * @return array
@@ -106,7 +184,7 @@ class SettingsRestController_Tests extends TestCase {
 		\WP_Mock::userFunction(
 			'register_rest_route',
 			array(
-				'times'  => 5,
+				'times'  => 6,
 				'return' => function ( $namespace, $route, $args ) use ( &$routes ) {
 					$this->assertSame( SettingsRestController::REST_NAMESPACE, $namespace );
 
@@ -130,6 +208,9 @@ class SettingsRestController_Tests extends TestCase {
 		$this->assertSame( 'POST', $routes['/settings/preload-rebuild']['methods'] );
 		$this->assertSame( array( $controller, 'rebuild_preload_list' ), $routes['/settings/preload-rebuild']['callback'] );
 		$this->assertSame( array( $controller, 'can_read_manifest' ), $routes['/settings/preload-rebuild']['permission_callback'] );
+		$this->assertSame( 'POST', $routes['/settings/preload-cancel']['methods'] );
+		$this->assertSame( array( $controller, 'cancel_preload' ), $routes['/settings/preload-cancel']['callback'] );
+		$this->assertSame( array( $controller, 'can_read_manifest' ), $routes['/settings/preload-cancel']['permission_callback'] );
 		$this->assertSame( 'POST', $routes['/settings/recommended']['methods'] );
 		$this->assertSame( array( $controller, 'apply_recommended_settings' ), $routes['/settings/recommended']['callback'] );
 		$this->assertSame( array( $controller, 'can_read_manifest' ), $routes['/settings'][0]['permission_callback'] );
