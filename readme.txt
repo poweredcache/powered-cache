@@ -2,7 +2,7 @@
 Contributors:  poweredcache, wphandle, skopco, m_uysl
 Tags: cache, web vitals, performance, page speed, optimize
 Requires at least:  6.5
-Tested up to:  7.1
+Tested up to:  7.2
 Stable tag:  4.0.3
 License: GPLv2 (or later)
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -75,7 +75,7 @@ Explore the powerful capabilities offered by Powered Cache Premium:
 - __Critical CSS & Load CSS Asynchronously:__ Accelerate your page load times by prioritizing essential styles.
 - __Remove Unused CSS:__ Smartly scans your website to identify and eliminate unused CSS rules, optimizing performance.
 - __Automatic Image Dimension Assignment:__ Adds missing dimensions to images to improve layout stability and speed.
-- __Link Prefetching:__ Pre-fetches links to provide a smoother user experience.
+- __Instant Navigation:__ Starts loading a page when visitors hover over or touch its link, so it opens almost instantly.
 - __Image Optimizer:__ On the fly image compression, including AVIF/WebP format conversion, to enhance load speed.
 - __Sitemap Preloading:__ Automatically visits URLs listed in your sitemap to pre-generate cache, ensuring faster load times for your visitors.
 - __Scheduled Database Cleanups:__ Automates database optimization tasks to maintain peak performance.
@@ -115,7 +115,7 @@ __Developer Docs__: [https://poweredcache.github.io/docs/](https://poweredcache.
 == Frequently Asked Questions ==
 
 = How do I know my site is being cached? =
-The easiest way is to make sure your site is being cached. Open your site in incognito mode of your browser and right-click on the page. If you see `<!-- Cache served by PoweredCache -->` information that means you are getting a cached result.
+The easiest way is to make sure your site is being cached. Open your site in incognito mode of your browser and right-click on the page. If you see `<!-- Cache served by Powered Cache -->` information that means you are getting a cached result.
 
 = Is it compatible with multisite? =
 Yes, it's 100% compatible with multisite. You can activate it on the network-wide or per-site basis.
@@ -172,6 +172,38 @@ Yes, it’s compatible with PHP 8+
 
 
 == Changelog ==
+
+= 4.1 (December 04, 2026) =
+- [Added] Choose when full-cache preload runs. Start it automatically after a full purge, trigger it on demand, or schedule it daily in the site's timezone.
+- [Improved] Full-cache preload saves URLs in small batches, rebuilds missing work automatically, and retries temporary request failures with a delay.
+- [Improved] Full preloads warm the homepage before bulk discovery when no full-list filter is active, and automatic runs prioritize recently published content.
+- [Improved] Full preloads verify cache creation and slow down after late responses or temporary HTTP failures.
+- [Added] The Preload settings explain in plain language what preloading is doing, how far a full preload has got against an estimate of its pages, how many pages are ready for visitors, why some pages were not preloaded with recent example URLs, and when the next full preload runs. It also shows a full preload that is about to start, one that was stopped, and a cache that was cleared after the last full preload.
+- [Added] Preload all pages now checks every page again, including pages skipped earlier, without clearing the cache.
+- [Added] Stop preload in the Preload status panel ends a running or queued full preload. Pages already preloaded stay cached.
+- [Added] Preload Speed setting with Gentle, Balanced, Fast, and Custom options. Existing sites keep their 4.0 pace: the default 2-second interval becomes Gentle, and other intervals carry over as a custom speed.
+- [Added] Link Prefetching is now Instant Navigation, with a Premium choice between prefetching and prerendering pages.
+- [Improved] Full preload prioritizes enabled sitemap sources and processes public posts and archives in bounded pages. Existing preload limit filters continue to apply.
+- [Improved] Activation and upgrading to 4.1 install the incremental preload table. Existing queue entries are preserved when the schema changes.
+- [Improved] Preload jobs run at a lower Action Scheduler priority. Incremental preloads group URLs into small batches, and pending single-URL jobs remain compatible after updating.
+- [Improved] The admin-bar Preload Cache command works with automatic cache warming disabled and preserves the selected WPML language.
+- [Fixed] Automatic full-cache preload starts after cache files are removed, including when a purge runs in the background.
+- [Fixed] Full preloads warm multiple pages per action at the selected speed and yield to other due jobs. Expiry sweeps leave existing preload work time to finish.
+- [Fixed] Upgrading clears pending legacy preload jobs and starts a new full run when automatic full preload is enabled.
+- [Fixed] Preloading uses current settings and skips excluded URLs and WooCommerce cart, checkout, and account pages.
+- [Fixed] Trash and permanent deletion clear the affected page cache and drop the removed content URLs from incremental preload.
+- [Improved] Preloading continues right away instead of waiting for the next scheduler run, so full preloads finish much faster.
+- [Improved] Preload records why a page was not warmed: it cannot be cached, redirects, was not found, or failed. Full preloads skip redirects, missing pages, and uncacheable pages for a week.
+- [Improved] Preload all pages now and WP-CLI cover every public post and non-empty archive. Automatic, scheduled, and admin-bar full preloads keep the 4.0 limits of 1,000 posts and 100 terms per taxonomy, and the preload limit filters still apply.
+- [Fixed] Automatic, scheduled, and admin-bar full preloads pick the 1,000 newest posts and, per taxonomy, the 100 archives with the most posts. They used to pick the oldest posts and the least used archives, including empty ones.
+- [Improved] Preload requests only HTML pages and skips feeds, REST API, and XML URLs.
+- [Fixed] Preload no longer requests post types and taxonomies that have no front-end pages, which returned 404 errors.
+- [Fixed] WPML sites preload translated URLs beyond the first 1,000 posts and 100 terms.
+- [Fixed] The Powered Cache meta box only appears on post types with front-end pages.
+- [Fixed] Upgrading keeps pending 4.0 preload jobs until the preload URL table is installed.
+- [Changed] `populate_preload_queue_urls` receives the complete homepage, post, and archive list once per full preload, as in 4.0. The new `powered_cache_full_preload_urls` filter receives each discovered batch with the selected language.
+- [Changed] Preload requests wait for the response to confirm the page was cached. The `powered_cache_preload_url_request_args` filter still applies, but requests always wait for a response with a timeout of at least one second.
+- Tested with WP 7.2
 
 = 4.0.3 (November 06, 2026) =
 - [Fixed] Added a language URL fallback for WPML home and archive cache purges when full URL resolution leaves the URL unchanged.
