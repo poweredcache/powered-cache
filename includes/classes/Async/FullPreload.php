@@ -25,6 +25,7 @@ class FullPreload {
 	private const LAST_RUN_OPTION = 'powered_cache_full_preload_last_run';
 	private const FOREGROUND_RUN  = 'powered_cache_full_preload_foreground';
 	private const CANCEL_OPTION   = 'powered_cache_full_preload_cancel';
+	private const PURGE_OPTION    = 'powered_cache_full_purge_time';
 	private const CHUNK_SIZE      = 50;
 	private const RECOVERY_TIME   = 60;
 
@@ -63,6 +64,23 @@ class FullPreload {
 		add_action( self::RECOVERY_HOOK, [ self::class, 'recover' ] );
 		add_action( self::START_HOOK, [ self::class, 'start' ], 10, 4 );
 		add_action( 'powered_cache_settings_saved', [ self::class, 'settings_saved' ], 10, 2 );
+		add_action( 'powered_cache_flushed', [ self::class, 'record_full_purge' ] );
+		add_action( 'powered_cache_clean_site_cache_dir', [ self::class, 'record_full_purge' ] );
+	}
+
+	/**
+	 * Remember when the whole page cache was last cleared, so the status does not call an older full preload current.
+	 */
+	public static function record_full_purge() {
+		// On a network, clearing one subsite does not empty the cache the network-wide run warms.
+		if ( 'powered_cache_clean_site_cache_dir' === current_filter() && POWERED_CACHE_IS_NETWORK && ! is_main_site() ) {
+			return;
+		}
+		self::on_scheduler_site(
+			static function () {
+				update_option( self::PURGE_OPTION, time(), false );
+			}
+		);
 	}
 
 	/**
@@ -312,6 +330,7 @@ class FullPreload {
 				wp_unschedule_hook( self::START_HOOK );
 				if ( $uninstall ) {
 					delete_option( self::LAST_RUN_OPTION );
+					delete_option( self::PURGE_OPTION );
 				}
 			}
 		);
@@ -348,6 +367,7 @@ class FullPreload {
 					'current_run' => null,
 					'last_run'    => (array) get_option( self::LAST_RUN_OPTION, [] ),
 					'next_run'    => (int) wp_next_scheduled( self::DAILY_HOOK ),
+					'cache_cleared_at' => (int) get_option( self::PURGE_OPTION, 0 ),
 				];
 				if ( ! $state ) {
 					return $status;

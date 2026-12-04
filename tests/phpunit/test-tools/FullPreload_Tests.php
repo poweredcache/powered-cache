@@ -571,6 +571,22 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * Clearing the whole page cache is remembered, so the status can tell it happened after the last full preload.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_full_purge_time_is_reported() {
+		$this->harness( $this->settings(), \Mockery::mock( Preloader::class ) );
+		\WP_Mock::userFunction( 'current_filter', [ 'return' => 'powered_cache_flushed' ] );
+
+		$this->assertSame( 0, FullPreload::get_status()['cache_cleared_at'] );
+		FullPreload::record_full_purge();
+		$this->assertGreaterThan( 0, FullPreload::get_status()['cache_cleared_at'] );
+		$this->assertSame( $this->options['powered_cache_full_purge_time'], FullPreload::get_status()['cache_cleared_at'] );
+	}
+
+	/**
 	 * A start event in WP-Cron, whatever its arguments, means a full preload is about to start.
 	 *
 	 * @runInSeparateProcess

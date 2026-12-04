@@ -2368,6 +2368,16 @@ const preloadIssue = (key, count) => {
 };
 
 /**
+ * Whether the whole page cache was cleared after the last full preload ended.
+ *
+ * @param {object} full Full preload status from the REST API.
+ * @returns {boolean} True when the last full preload no longer describes the cache.
+ */
+const cacheClearedSinceLastRun = (full) =>
+	!!full.cache_cleared_label &&
+	(Number(full.cache_cleared_at) || 0) > (Number(full.last_run?.finished_at) || 0);
+
+/**
  * Describe what preloading is doing right now.
  *
  * @param {object} stats Preload status from the REST API.
@@ -2473,6 +2483,20 @@ const preloadHeadline = (stats, saved) => {
 		};
 	}
 	const lastRun = full.last_run || {};
+	if (cacheClearedSinceLastRun(full)) {
+		return {
+			tone: 'warning',
+			title: __('The cache was cleared', 'powered-cache'),
+			detail: sprintf(
+				/* translators: %s: date and time. */
+				__(
+					'The whole page cache was cleared on %s and has not been preloaded since. Use Preload all pages now to warm it.',
+					'powered-cache',
+				),
+				full.cache_cleared_label,
+			),
+		};
+	}
 	if (lastRun.finished_label && lastRun.stopped) {
 		return {
 			tone: 'warning',
@@ -2700,6 +2724,9 @@ const PreloadStatus = ({ savedSettings }) => {
 	if (full?.running) {
 		results = run?.results;
 		resultsLabel = __('This preload so far', 'powered-cache');
+	} else if (full && cacheClearedSinceLastRun(full)) {
+		// The last run's pages were removed from the cache, so its counts no longer describe it.
+		results = null;
 	} else if (lastRun?.finished_label) {
 		results = lastRun;
 		resultsLabel = lastRun.stopped

@@ -141,6 +141,9 @@ class SettingsRestController {
 		if ( ! empty( $full['last_run']['finished_at'] ) ) {
 			$full['last_run']['finished_label'] = wp_date( $date_format, $full['last_run']['finished_at'] );
 		}
+		if ( ! empty( $full['cache_cleared_at'] ) ) {
+			$full['cache_cleared_label'] = wp_date( $date_format, $full['cache_cleared_at'] );
+		}
 		if ( ! empty( $full['next_run'] ) ) {
 			$full['next_run_label'] = wp_date( $date_format, $full['next_run'] );
 		}
