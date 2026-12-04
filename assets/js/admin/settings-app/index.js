@@ -2431,6 +2431,16 @@ const preloadHeadline = (stats, saved) => {
 					: __('All pages are found. Preloading the rest.', 'powered-cache')),
 		};
 	}
+	if (full.starting) {
+		return {
+			tone: 'info',
+			title: __('Starting a full preload', 'powered-cache'),
+			detail: __(
+				'It begins the next time WordPress runs background tasks, usually within a minute.',
+				'powered-cache',
+			),
+		};
+	}
 	if (incremental.pending > 0) {
 		return {
 			tone: 'info',
@@ -2580,13 +2590,21 @@ const PreloadStatus = ({ savedSettings }) => {
 					);
 					setError('');
 					const wasBusy = busy;
-					busy = !!(result.full?.running || result.incremental?.pending > 0);
+					busy = !!(
+						result.full?.running ||
+						result.full?.starting ||
+						result.incremental?.pending > 0
+					);
 					if (busy) {
-						timer = setTimeout(() => {
-							if (!document.hidden) {
-								load(false);
-							}
-						}, 20000);
+						// A queued full preload starts within about a minute, so check for it sooner.
+						timer = setTimeout(
+							() => {
+								if (!document.hidden) {
+									load(false);
+								}
+							},
+							result.full?.starting ? 5000 : 20000,
+						);
 					} else if (wasBusy) {
 						setNotice('');
 						load(true);
@@ -2811,7 +2829,7 @@ const PreloadStatus = ({ savedSettings }) => {
 					{stats && !full?.running && <p>{preloadSchedule(savedSettings, full)}</p>}
 					{(notice || (stats && error)) && <p role="status">{notice || error}</p>}
 					<p className="pc-preload-status__actions">
-						{stats?.can_rebuild && !full?.running && (
+						{stats?.can_rebuild && !full?.running && !full?.starting && (
 							<Button variant="secondary" disabled={rebuilding} onClick={rebuild}>
 								{rebuilding
 									? __('Starting…', 'powered-cache')
@@ -2828,7 +2846,7 @@ const PreloadStatus = ({ savedSettings }) => {
 							{__('Refresh', 'powered-cache')}
 						</Button>
 					</p>
-					{stats?.can_rebuild && !full?.running && (
+					{stats?.can_rebuild && !full?.running && !full?.starting && (
 						<p className="pc-preload-status__hint">
 							{__(
 								'Checks every page again, including pages skipped earlier, and preloads those that are not cached. Your current cache is kept.',

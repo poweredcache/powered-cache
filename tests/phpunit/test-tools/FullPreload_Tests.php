@@ -449,6 +449,29 @@ class FullPreload_Tests extends TestCase {
 	}
 
 	/**
+	 * A start event in WP-Cron, whatever its arguments, means a full preload is about to start.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_start_event_in_cron_is_reported() {
+		$this->harness( $this->settings(), \Mockery::mock( Preloader::class ) );
+		$cron = [ 1800000000 => [ 'powered_cache_recover_full_preload' => [] ] ];
+		\WP_Mock::userFunction(
+			'_get_cron_array',
+			[
+				'return' => static function () use ( &$cron ) {
+					return $cron;
+				},
+			]
+		);
+
+		$this->assertFalse( FullPreload::is_start_scheduled() );
+		$cron[1800000005] = [ 'powered_cache_start_full_preload' => [ md5( 'args' ) => [ 'args' => [ '', false ] ] ] ];
+		$this->assertTrue( FullPreload::is_start_scheduled() );
+	}
+
+	/**
 	 * The first step estimates the run's URLs, and the status reports the estimate for the progress bar.
 	 *
 	 * @runInSeparateProcess

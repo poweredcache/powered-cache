@@ -121,6 +121,8 @@ class SettingsRestController {
 	 */
 	public function get_preload_stats( $request = null ) {
 		$full        = FullPreload::get_status();
+		// A preload requested from the admin bar, or while the run lock was busy, starts when the background runner picks it up.
+		$full['starting'] = ! $full['running'] && ( Preloader::is_manual_preload_queued() || FullPreload::is_start_scheduled() );
 		$details     = null === $request || '0' !== $request->get_param( 'details' );
 		$incremental = IncrementalPreloadQueue::get_activity();
 		if ( $details ) {

@@ -203,6 +203,15 @@ class Preloader {
 	}
 
 	/**
+	 * Whether a full preload requested from the admin bar is waiting for the background runner to start it.
+	 *
+	 * @return bool
+	 */
+	public static function is_manual_preload_queued() {
+		return function_exists( 'as_has_scheduled_action' ) && as_has_scheduled_action( self::MANUAL_PRELOAD_HOOK, null, ActionSchedulerProcess::ACTION_SCHEDULER_GROUP );
+	}
+
+	/**
 	 * Rebuild and dispatch the manual preload queue in Action Scheduler.
 	 *
 	 * @param string $language Selected language, or an empty string for all languages.

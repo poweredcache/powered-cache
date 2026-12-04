@@ -913,6 +913,24 @@ class FullPreload {
 	}
 
 	/**
+	 * Whether a full preload waits for WP-Cron to start it, because the run lock was busy when it was requested.
+	 *
+	 * @return bool
+	 */
+	public static function is_start_scheduled() {
+		return self::on_scheduler_site(
+			static function () {
+				foreach ( (array) _get_cron_array() as $hooks ) {
+					if ( isset( $hooks[ self::START_HOOK ] ) ) {
+						return true;
+					}
+				}
+				return false;
+			}
+		);
+	}
+
+	/**
 	 * Whether a WP-CLI run is in progress in a live process.
 	 *
 	 * @return bool

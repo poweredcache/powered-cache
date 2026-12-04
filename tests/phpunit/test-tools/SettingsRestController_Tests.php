@@ -23,6 +23,80 @@ class SettingsRestController_Tests extends TestCase {
 	);
 
 	/**
+	 * Cases for the starting flag: [run active, admin-bar job queued, start event scheduled, expected].
+	 *
+	 * @return array
+	 */
+	public function preload_starting_cases() {
+		return [
+			'admin bar job queued'      => [ false, true, false, true ],
+			'start event scheduled'     => [ false, false, true, true ],
+			'nothing queued'            => [ false, false, false, false ],
+			'run already in progress'   => [ true, true, true, false ],
+		];
+	}
+
+	/**
+	 * A full preload that is queued but not yet running is reported as starting, so the panel can say so and refresh.
+	 *
+	 * @dataProvider preload_starting_cases
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @param bool $running Whether a run is active.
+	 * @param bool $queued Whether an admin-bar job is queued.
+	 * @param bool $scheduled Whether a start event is scheduled.
+	 * @param bool $starting Expected starting flag.
+	 */
+	public function test_preload_stats_report_a_queued_full_preload_as_starting( $running, $queued, $scheduled, $starting ) {
+		$patches   = [];
+		$patches[] = \Patchwork\redefine(
+			Async\FullPreload::class . '::get_status',
+			static function () use ( $running ) {
+				return [
+					'running'     => $running,
+					'current_run' => null,
+					'last_run'    => [],
+					'next_run'    => 0,
+				];
+			}
+		);
+		$patches[] = \Patchwork\redefine(
+			Async\FullPreload::class . '::is_start_scheduled',
+			static function () use ( $scheduled ) {
+				return $scheduled;
+			}
+		);
+		$patches[] = \Patchwork\redefine(
+			Preloader::class . '::is_manual_preload_queued',
+			static function () use ( $queued ) {
+				return $queued;
+			}
+		);
+		$patches[] = \Patchwork\redefine(
+			Async\IncrementalPreloadQueue::class . '::get_activity',
+			static function () {
+				return [];
+			}
+		);
+		\WP_Mock::userFunction( 'get_option', [ 'return' => '' ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\get_settings', [ 'return' => [ 'enable_page_cache' => true ] ] );
+		$request = \Mockery::mock( 'WP_REST_Request' );
+		$request->shouldReceive( 'get_param' )->with( 'details' )->andReturn( '0' );
+
+		try {
+			$stats = ( new SettingsRestController() )->get_preload_stats( $request );
+		} finally {
+			foreach ( $patches as $patch ) {
+				\Patchwork\restore( $patch );
+			}
+		}
+
+		$this->assertSame( $starting, $stats['full']['starting'] );
+		$this->assertConditionsMet();
+	}
+
+	/**
 	 * It registers the settings REST routes.
 	 */
 	public function test_register_routes_registers_settings_endpoints() {
