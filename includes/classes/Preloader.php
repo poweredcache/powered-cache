@@ -502,13 +502,13 @@ class Preloader {
 		}
 
 		if ( ! empty( $settings['preload_public_tax'] ) ) {
-			// Matches the discovery of full rebuilds, which only read archives that have posts.
+			// Discovery only reads archives that have posts, capped per taxonomy unless the run is uncapped.
 			$all_terms = $uncapped && ! has_filter( 'powered_cache_preload_term_limit' ) && ! has_filter( 'powered_cache_preload_tax_term_args' ) && ! has_filter( 'powered_cache_preload_public_taxonomies_offset' );
 			foreach ( $this->get_preload_taxonomies() as $taxonomy ) {
 				$terms = wp_count_terms(
 					[
 						'taxonomy'   => $taxonomy,
-						'hide_empty' => $all_terms,
+						'hide_empty' => true,
 					]
 				);
 				$terms  = is_numeric( $terms ) ? (int) $terms : 0;
@@ -729,9 +729,11 @@ class Preloader {
 		 */
 		$args = apply_filters(
 			'powered_cache_preload_tax_term_args',
+			// The archives with the most posts are the ones visitors are most likely to open.
 			[
-				'hide_empty' => false,
+				'hide_empty' => true,
 				'orderby'    => 'count',
+				'order'      => 'DESC',
 				'offset'     => $offset,
 				'number'     => $this->preload_max_term_count(),
 			],

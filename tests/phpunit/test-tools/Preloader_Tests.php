@@ -70,7 +70,7 @@ class Preloader_Tests extends TestCase {
 
 	/**
 	 * The estimate counts the same sources and limits as discovery: capped runs stop at 1,000 posts and
-	 * 100 terms per taxonomy, and uncapped runs count every post and every archive that has posts.
+	 * 100 archives with posts per taxonomy, and uncapped runs count every post and every archive that has posts.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
@@ -95,7 +95,7 @@ class Preloader_Tests extends TestCase {
 		\WP_Mock::userFunction( 'is_taxonomy_viewable', [ 'return' => true ] );
 		$terms = [
 			'category' => [ 16, 4 ],
-			'post_tag' => [ 1100, 0 ],
+			'post_tag' => [ 1100, 150 ],
 		];
 		\WP_Mock::userFunction(
 			'wp_count_terms',
@@ -121,14 +121,50 @@ class Preloader_Tests extends TestCase {
 				'preload_public_posts'    => true,
 				'preload_public_tax'      => true,
 			];
-			// Homepage, 2 additional URLs, 1,000 posts, 16 categories and 100 tags.
-			$this->assertSame( 1119, $preloader->estimate_full_preload( $settings, false ) );
-			// Homepage, 2 additional URLs, 1,637 posts and the 4 categories that have posts.
-			$this->assertSame( 1644, $preloader->estimate_full_preload( $settings, true ) );
+			// Homepage, 2 additional URLs, 1,000 posts, the 4 categories and 100 of the 150 tags that have posts.
+			$this->assertSame( 1107, $preloader->estimate_full_preload( $settings, false ) );
+			// Homepage, 2 additional URLs, 1,637 posts and every category and tag that has posts.
+			$this->assertSame( 1794, $preloader->estimate_full_preload( $settings, true ) );
 			$this->assertSame( 0, $preloader->estimate_full_preload( [], true ) );
 		} finally {
 			$GLOBALS['wpdb'] = $previous_db;
 		}
+	}
+
+	/**
+	 * Capped preloads pick the archives with the most posts, not the least used or empty ones.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_capped_term_preload_picks_the_archives_with_the_most_posts() {
+		$query = null;
+		\WP_Mock::userFunction(
+			'get_terms',
+			[
+				'return' => static function ( $taxonomy, $args ) use ( &$query ) {
+					$query = $args;
+					return [];
+				},
+			]
+		);
+		\WP_Mock::userFunction( 'add_filter' );
+		\WP_Mock::userFunction( 'remove_filter' );
+		\WP_Mock::userFunction(
+			'absint',
+			[
+				'return' => static function ( $value ) {
+					return abs( (int) $value );
+				},
+			]
+		);
+
+		( new Preloader() )->prepare_preload_taxonomy_urls( 'post_tag', 0, 50 );
+
+		$this->assertTrue( $query['hide_empty'] );
+		$this->assertSame( 'count', $query['orderby'] );
+		$this->assertSame( 'DESC', $query['order'] );
+		$this->assertSame( 50, $query['number'] );
 	}
 
 	/**
