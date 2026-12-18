@@ -494,7 +494,7 @@ function powered_cache_serve_cache() {
 			return;
 		}
 
-		if ( ! $powered_cache_slash_check && ! empty( $current_path ) && '/' === substr( $current_path, - 1 ) ) {
+		if ( ! $powered_cache_slash_check && ! empty( $current_path ) && $current_path !== '/' && '/' === substr( $current_path, - 1 ) ) {
 			header( 'X-Powered-Cache: Passing to WordPress' );
 
 			return;
