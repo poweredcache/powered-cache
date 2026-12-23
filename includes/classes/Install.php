@@ -117,6 +117,7 @@ class Install {
 			if ( ! $this->upgrade_41( $current_version, true ) ) {
 				return;
 			}
+			$this->upgrade_411( $current_version, true );
 			\PoweredCache\Utils\log( sprintf( '[Networkwide] Upgrade DB version: %s', POWERED_CACHE_DB_VERSION ) );
 			update_site_option( DB_VERSION_OPTION_NAME, POWERED_CACHE_DB_VERSION );
 		}
@@ -139,6 +140,7 @@ class Install {
 			if ( ! $this->upgrade_41( $current_version ) ) {
 				return;
 			}
+			$this->upgrade_411( $current_version );
 			update_option( DB_VERSION_OPTION_NAME, POWERED_CACHE_DB_VERSION );
 		}
 	}
@@ -352,6 +354,27 @@ class Install {
 			return FullPreload::start( '', true );
 		}
 		return true;
+	}
+
+	/**
+	 * Purge the page cache, older versions could store private responses under predictable file names.
+	 *
+	 * @param string|false $current_version Stored database version.
+	 * @param bool         $network_wide Whether plugin activated network-wide or not.
+	 * @return void
+	 */
+	protected function upgrade_411( $current_version, $network_wide = false ) {
+		if ( ! $current_version || version_compare( $current_version, '4.1.1', '>=' ) ) {
+			return;
+		}
+
+		if ( $network_wide ) {
+			\PoweredCache\Utils\clean_page_cache_dir();
+		} else {
+			\PoweredCache\Utils\clean_site_cache_dir();
+		}
+
+		\PoweredCache\Utils\log( 'Upgraded to version 4.1.1' );
 	}
 
 	/**

@@ -192,6 +192,42 @@ class Install_Tests extends TestCase {
 
 		$this->assertCount( 1, $install->saved_settings );
 		$this->assertSame( 'utm_source', $install->saved_settings[0]['settings']['ignored_query_strings'] );
+		$this->assertSame( [ [ '3.7.3', false ] ], $install->upgrade_411_calls );
+	}
+
+	/**
+	 * Private responses cached by older versions are removed on update.
+	 *
+	 * @dataProvider purge_upgrade_versions
+	 * @param string|false $current_version Stored database version.
+	 * @param bool         $network_wide Whether the plugin is network activated.
+	 * @param int          $site_purges Expected purges of the site cache.
+	 * @param int          $network_purges Expected purges of the whole page cache.
+	 */
+	public function test_upgrade_411_purges_the_page_cache( $current_version, $network_wide, $site_purges, $network_purges ) {
+		\WP_Mock::userFunction( 'PoweredCache\Utils\log' );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\clean_site_cache_dir', [ 'times' => $site_purges ] );
+		\WP_Mock::userFunction( 'PoweredCache\Utils\clean_page_cache_dir', [ 'times' => $network_purges ] );
+
+		$upgrade = new \ReflectionMethod( Install::class, 'upgrade_411' );
+		$upgrade->setAccessible( true );
+		$upgrade->invoke( new Install(), $current_version, $network_wide );
+
+		$this->assertConditionsMet();
+	}
+
+	/**
+	 * Versions that can hold private responses in the cache.
+	 *
+	 * @return array
+	 */
+	public function purge_upgrade_versions() {
+		return [
+			'fresh installation' => [ false, false, 0, 0 ],
+			'from 4.1'           => [ '4.1', false, 1, 0 ],
+			'network from 4.1'   => [ '4.1', true, 0, 1 ],
+			'already on 4.1.1'   => [ '4.1.1', false, 0, 0 ],
+		];
 	}
 
 	/**
@@ -518,6 +554,7 @@ class Install_Tests extends TestCase {
 		$install = new Testable_Install();
 		$install->maybe_upgrade_network_wide();
 		$install->maybe_upgrade_network_wide();
+		$this->assertSame( [ [ '4.0', true ] ], $install->upgrade_411_calls );
 		$this->assertConditionsMet();
 	}
 }
@@ -541,6 +578,13 @@ class Testable_Install extends Install {
 	 */
 	public $legacy_async_cleanup_count = 0;
 
+	/**
+	 * Captured 4.1.1 upgrade calls.
+	 *
+	 * @var array
+	 */
+	public $upgrade_411_calls = array();
+
 	// Skip earlier migration routines so entrypoint coverage can isolate 4.0 behavior.
 	public function maybe_migrate_from_1x() {
 	}
@@ -555,6 +599,17 @@ class Testable_Install extends Install {
 	}
 
 	public function upgrade_34( $network_wide = false ) {
+	}
+
+	/**
+	 * Capture the cache purge without touching the filesystem.
+	 *
+	 * @param string|false $current_version Stored database version.
+	 * @param bool         $network_wide Whether the plugin is network activated.
+	 * @return void
+	 */
+	protected function upgrade_411( $current_version, $network_wide = false ) {
+		$this->upgrade_411_calls[] = [ $current_version, $network_wide ];
 	}
 
 	/**
