@@ -42,6 +42,35 @@ class PageCacheUserCache_Tests extends TestCase {
 	}
 
 	/**
+	 * A visitor without a cookie must not pick up an older shared header file.
+	 */
+	public function test_metadata_follows_the_cookie_variant() {
+		$GLOBALS['powered_cache_vary_cookies'] = [ 'language' ];
+
+		$default = powered_cache_meta_file( powered_cache_index_file() );
+		$this->assertNotSame( 'meta.php', $default );
+
+		$_COOKIE['language'] = 'fr';
+		$french              = powered_cache_meta_file( powered_cache_index_file() );
+		$this->assertNotSame( $default, $french );
+
+		$_COOKIE['language'] = 'de';
+		$this->assertNotSame( $french, powered_cache_meta_file( powered_cache_index_file() ) );
+
+		unset( $_COOKIE['language'] );
+		$this->assertSame( $default, powered_cache_meta_file( powered_cache_index_file() ) );
+	}
+
+	/**
+	 * Sites without Vary Cookies keep their existing cache files.
+	 */
+	public function test_metadata_without_vary_cookies() {
+		$GLOBALS['powered_cache_vary_cookies'] = [];
+
+		$this->assertSame( 'meta.php', powered_cache_meta_file( powered_cache_index_file() ) );
+	}
+
+	/**
 	 * Knowing the username must not be enough to work out the file name.
 	 */
 	public function test_file_name_depends_on_the_whole_cookie() {
