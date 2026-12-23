@@ -459,17 +459,13 @@ function powered_cache_page_buffer( $buffer, $flags ) {
 
 
 /**
- * Use the same cookie variant for the headers and body. The response type is
- * stored in the metadata, so use the default index name before looking it up.
+ * Keep the headers of each page variant (user, mobile, cookie, query string) next to its body.
+ * The response type is stored in the metadata, so use the default index name before looking it up.
  *
  * @param string $index_name Index filename before applying the content type.
  * @return string
  */
 function powered_cache_meta_file( $index_name ) {
-	if ( empty( $GLOBALS['powered_cache_vary_cookies'] ) ) {
-		return 'meta.php';
-	}
-
 	return $index_name . '.meta.php';
 }
 
@@ -488,20 +484,16 @@ function powered_cache_serve_cache() {
 	$meta_file      = $path . powered_cache_meta_file( $file_name );
 	$vary_by_cookie = ! empty( $GLOBALS['powered_cache_vary_cookies'] );
 
-	$header_params = [];
 	$meta_contents = @file_get_contents( $meta_file );
-	if ( $meta_contents !== false ) {
-		$meta_contents = str_replace( '<?php exit; ?>', '', $meta_contents );
-		$meta_params   = json_decode( trim( $meta_contents ), true );
-		if ( ! is_array( $meta_params['headers'] ?? null ) ) {
-			return;
-		}
+	$meta_contents = str_replace( '<?php exit; ?>', '', (string) $meta_contents );
+	$meta_params   = json_decode( trim( $meta_contents ), true );
 
-		$header_params = $meta_params['headers'];
-	} elseif ( $vary_by_cookie ) {
-		// Rebuild older entries instead of serving a variant with shared or missing headers.
+	// Rebuild older entries instead of serving a variant with shared or missing headers.
+	if ( ! is_array( $meta_params['headers'] ?? null ) ) {
 		return;
 	}
+
+	$header_params = $meta_params['headers'];
 
 	if ( ! empty( $header_params['Content-Type'] ) && strpos( $header_params['Content-Type'], 'text/html' ) === false ) {
 		$file_name = powered_cache_index_file( $header_params['Content-Type'] );

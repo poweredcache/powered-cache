@@ -62,12 +62,25 @@ class PageCacheUserCache_Tests extends TestCase {
 	}
 
 	/**
-	 * Sites without Vary Cookies keep their existing cache files.
+	 * Logged-in and mobile copies must not overwrite the headers of the public copy.
 	 */
-	public function test_metadata_without_vary_cookies() {
+	public function test_metadata_follows_user_and_mobile_variants() {
 		$GLOBALS['powered_cache_vary_cookies'] = [];
 
-		$this->assertSame( 'meta.php', powered_cache_meta_file( powered_cache_index_file() ) );
+		$public = powered_cache_meta_file( powered_cache_index_file() );
+
+		$_COOKIE = [ 'wordpress_logged_in_abc' => self::COOKIE ];
+		$user    = powered_cache_meta_file( powered_cache_index_file() );
+		$_COOKIE = [];
+
+		$GLOBALS['powered_cache_options']['cache_mobile']               = true;
+		$GLOBALS['powered_cache_options']['cache_mobile_separate_file'] = true;
+		$GLOBALS['powered_cache_mobile_browsers']                       = 'iPhone';
+		$GLOBALS['powered_cache_mobile_prefixes']                       = 'w3c';
+		$_SERVER['HTTP_USER_AGENT']                                     = 'Mozilla/5.0 (iPhone)';
+		$mobile = powered_cache_meta_file( powered_cache_index_file() );
+
+		$this->assertCount( 3, array_unique( [ $public, $user, $mobile ] ) );
 	}
 
 	/**
