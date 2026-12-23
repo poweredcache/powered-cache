@@ -376,10 +376,11 @@ function powered_cache_page_buffer( $buffer, $flags ) {
 	}
 
 
-	$meta_file_name = 'meta.php';
+	$index_name     = powered_cache_index_file();
+	$meta_file_name = powered_cache_meta_file( $index_name );
 	$meta_file      = '<?php exit; ?>' . PHP_EOL;
 
-	$meta_params = array(); // holds to metadata for cached file
+	$meta_params = [ 'headers' => [] ];
 
 	$response_headers = \PoweredCache\Utils\get_response_headers();
 
@@ -416,10 +417,8 @@ function powered_cache_page_buffer( $buffer, $flags ) {
 	file_put_contents( $path . '/' . $meta_file_name, $meta_file_contents );
 	touch( $path . '/' . $meta_file_name, $modified_time );
 
-	if ( ! empty( $meta_params['headers']['Content-Type'] ) ) {
+	if ( ! empty( $meta_params['headers']['Content-Type'] ) && strpos( $meta_params['headers']['Content-Type'], 'text/html' ) === false ) {
 		$index_name = powered_cache_index_file( $meta_params['headers']['Content-Type'] );
-	} else {
-		$index_name = powered_cache_index_file();
 	}
 
 	if ( $GLOBALS['powered_cache_options']['gzip_compression'] && function_exists( 'gzencode' ) ) {
@@ -445,6 +444,10 @@ function powered_cache_page_buffer( $buffer, $flags ) {
 
 	header( 'X-Powered-Cache: MISS' );
 
+	if ( ! empty( $GLOBALS['powered_cache_vary_cookies'] ) ) {
+		header( 'Vary: Cookie', false );
+	}
+
 	header( 'Last-Modified: ' . gmdate( 'D, d M Y H:i:s', $modified_time ) . ' GMT' );
 
 	if ( function_exists( 'ob_gzhandler' ) && $GLOBALS['powered_cache_options']['gzip_compression'] ) {
@@ -452,6 +455,22 @@ function powered_cache_page_buffer( $buffer, $flags ) {
 	} else {
 		return $buffer;
 	}
+}
+
+
+/**
+ * Use the same cookie variant for the headers and body. The response type is
+ * stored in the metadata, so use the default index name before looking it up.
+ *
+ * @param string $index_name Index filename before applying the content type.
+ * @return string
+ */
+function powered_cache_meta_file( $index_name ) {
+	if ( empty( $GLOBALS['powered_cache_vary_cookies'] ) ) {
+		return 'meta.php';
+	}
+
+	return $index_name . '.meta.php';
 }
 
 
@@ -465,24 +484,30 @@ function powered_cache_serve_cache() {
 
 	$path = rtrim( $GLOBALS['powered_cache_options']['cache_location'], '/' ) . '/powered-cache/' . rtrim( powered_cache_get_url_path(), '/' ) . '/';
 
-	$meta_file = $path . '/meta.php';
+	$file_name      = powered_cache_index_file();
+	$meta_file      = $path . powered_cache_meta_file( $file_name );
+	$vary_by_cookie = ! empty( $GLOBALS['powered_cache_vary_cookies'] );
 
 	$header_params = [];
-	$content_type  = 'text/html';
-
-	if ( @file_exists( $meta_file ) ) {
-		$meta_contents = trim( file_get_contents( $meta_file ) );
+	$meta_contents = @file_get_contents( $meta_file );
+	if ( $meta_contents !== false ) {
 		$meta_contents = str_replace( '<?php exit; ?>', '', $meta_contents );
 		$meta_params   = json_decode( trim( $meta_contents ), true );
+		if ( ! is_array( $meta_params['headers'] ?? null ) ) {
+			return;
+		}
+
 		$header_params = $meta_params['headers'];
+	} elseif ( $vary_by_cookie ) {
+		// Rebuild older entries instead of serving a variant with shared or missing headers.
+		return;
 	}
 
-	if ( ! empty( $header_params['Content-Type'] ) ) {
-		$content_type = $header_params['Content-Type'];
+	if ( ! empty( $header_params['Content-Type'] ) && strpos( $header_params['Content-Type'], 'text/html' ) === false ) {
+		$file_name = powered_cache_index_file( $header_params['Content-Type'] );
 	}
 
 
-	$file_name = powered_cache_index_file( $content_type );
 	$file_path = $path . $file_name;
 
 	// check file exists?
@@ -494,7 +519,8 @@ function powered_cache_serve_cache() {
 
 	header( 'Cache-Control: no-cache' ); // Check back in an hour
 
-	if ( ! empty( $modified_time ) && ! empty( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) && strtotime( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) === $modified_time ) {
+	// Two cookie variants can have the same timestamp but different headers.
+	if ( ! $vary_by_cookie && ! empty( $modified_time ) && ! empty( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) && strtotime( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) === $modified_time ) {
 		header( $_SERVER['SERVER_PROTOCOL'] . ' 304 Not Modified', true, 304 );
 		exit;
 	}
@@ -521,6 +547,10 @@ function powered_cache_serve_cache() {
 			foreach ( $header_params as $key => $response_header ) {
 				header( $response_header );
 			}
+		}
+
+		if ( $vary_by_cookie ) {
+			header( 'Vary: Cookie', false );
 		}
 
 		header( 'X-Powered-Cache: PHP' );
