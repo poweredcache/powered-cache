@@ -98,4 +98,45 @@ class PageCacheUserCache_Tests extends TestCase {
 
 		$this->assertFalse( powered_cache_get_user_cookie() );
 	}
+
+	/**
+	 * Pages are stored only when the cache file belongs to the visitor WordPress recognized.
+	 *
+	 * @dataProvider visitors
+	 * @param bool $user_cache Logged-in User Cache setting.
+	 * @param bool $has_cookie Whether the request has a logged-in cookie.
+	 * @param bool $logged_in Whether WordPress accepted the login.
+	 * @param bool $is_rest Whether this is a REST API request.
+	 * @param bool $expected Whether the page can be stored.
+	 */
+	public function test_stores_only_pages_that_match_the_visitor( $user_cache, $has_cookie, $logged_in, $is_rest, $expected ) {
+		$GLOBALS['powered_cache_options']['loggedin_user_cache'] = $user_cache;
+
+		$_COOKIE = $has_cookie ? [ 'wordpress_logged_in_abc' => self::COOKIE ] : [];
+		\WP_Mock::userFunction( 'is_user_logged_in', [ 'return' => $logged_in ] );
+		if ( $is_rest ) {
+			define( 'REST_REQUEST', true );
+		}
+
+		$this->assertSame( $expected, powered_cache_can_store_for_current_user() );
+	}
+
+	/**
+	 * Visitor types.
+	 *
+	 * @return array
+	 */
+	public function visitors() {
+		return [
+			'anonymous visitor'                         => [ false, false, false, false, true ],
+			'anonymous visitor, user cache on'          => [ true, false, false, false, true ],
+			'logged-in user, user cache on'             => [ true, true, true, false, true ],
+			'forged or expired cookie'                  => [ true, true, false, false, false ],
+			'login without a cookie'                    => [ false, false, true, false, false ],
+			'login without a cookie, user cache on'     => [ true, false, true, false, false ],
+			'anonymous REST request'                    => [ false, false, false, true, true ],
+			'REST request with an application password' => [ false, false, true, true, false ],
+			'REST request with a cookie and nonce'      => [ true, true, true, true, false ],
+		];
+	}
 }

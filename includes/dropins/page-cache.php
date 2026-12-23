@@ -235,6 +235,13 @@ function powered_cache_page_buffer( $buffer, $flags ) {
 		return $buffer;
 	}
 
+	// The cache file is picked from the cookies alone, so check who WordPress built the page for before storing it
+	if ( ! powered_cache_can_store_for_current_user() ) {
+		powered_cache_add_cache_miss_header( "Logged-in user could not be matched to a user cache" );
+
+		return $buffer;
+	}
+
 	// Don't cache password protected posts
 	if ( ! empty( $post->post_password ) ) {
 		powered_cache_add_cache_miss_header( "Password protected posts are not cached" );
@@ -557,6 +564,26 @@ function powered_cache_get_user_cookie() {
 	}
 
 	return $user_cookies ? implode( '|', $user_cookies ) : false;
+}
+
+/**
+ * Whether the page was built for the same kind of visitor that its cache file is served to.
+ *
+ * - A user without a logged-in cookie (application password, API key) would be stored in the public cache.
+ * - A logged-in cookie that WordPress rejected is forged or expired.
+ * - REST API authorization also depends on the nonce, which can't be checked when serving from the cache.
+ *
+ * @return bool
+ */
+function powered_cache_can_store_for_current_user() {
+	$is_logged_in   = function_exists( 'is_user_logged_in' ) && is_user_logged_in();
+	$has_user_cache = ! empty( $GLOBALS['powered_cache_options']['loggedin_user_cache'] ) && false !== powered_cache_get_user_cookie();
+
+	if ( $is_logged_in && defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+		return false;
+	}
+
+	return $is_logged_in === $has_user_cache;
 }
 
 
