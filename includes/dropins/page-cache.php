@@ -540,18 +540,23 @@ function powered_cache_get_url_path() {
 	return rtrim( $host, '/' ) . $request_uri;
 }
 
+/**
+ * Get the logged-in cookie value of the request. The value is not verified, WordPress isn't loaded yet.
+ *
+ * Another WordPress on the same domain can add its own logged-in cookie, so all of them are combined.
+ *
+ * @return string|false
+ */
 function powered_cache_get_user_cookie() {
-	if ( empty( $_COOKIE ) ) {
-		return false;
-	}
+	$user_cookies = [];
 
 	foreach ( $_COOKIE as $c_key => $val ) {
-		if ( false !== strpos( $c_key, 'wordpress_logged_in_' ) ) {
-			return $val;
+		if ( is_string( $val ) && false !== strpos( $c_key, 'wordpress_logged_in_' ) ) {
+			$user_cookies[] = $val;
 		}
 	}
 
-	return false;
+	return $user_cookies ? implode( '|', $user_cookies ) : false;
 }
 
 
@@ -587,10 +592,8 @@ function powered_cache_index_file( $content_type = 'text/html' ) {
 	if ( ! empty( $GLOBALS['powered_cache_options']['loggedin_user_cache'] ) ) {
 		$usr_cookie = powered_cache_get_user_cookie();
 		if ( false !== $usr_cookie ) {
-			$cookie_info = explode( '|', $usr_cookie );
-
-			// user specific cache index
-			$file_name .= '-user_' . $cookie_info[0] . '-' . substr( sha1( $cookie_info[0] ), 0, 6 );
+			// Hash the whole cookie: it holds the secret session token, so the name can't be guessed from the username
+			$file_name .= '-user_' . sha1( $usr_cookie );
 		}
 	}
 
