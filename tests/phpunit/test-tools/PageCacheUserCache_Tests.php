@@ -122,6 +122,32 @@ class PageCacheUserCache_Tests extends TestCase {
 	}
 
 	/**
+	 * Responses marked as private are recognized.
+	 *
+	 * @dataProvider response_headers
+	 * @param array $headers Response headers.
+	 * @param bool  $expected Whether the response is private.
+	 */
+	public function test_recognizes_private_responses( $headers, $expected ) {
+		$this->assertSame( $expected, powered_cache_has_private_header( $headers ) );
+	}
+
+	/**
+	 * Response headers.
+	 *
+	 * @return array
+	 */
+	public function response_headers() {
+		return [
+			'WooCommerce cart'     => [ [ 'Content-Type: application/json', 'Cache-Control: no-store' ], true ],
+			'WordPress no-cache'   => [ [ 'cache-control: no-cache, must-revalidate, max-age=0, no-store, private' ], true ],
+			'public response'      => [ [ 'Cache-Control: public, max-age=600' ], false ],
+			'no cache header'      => [ [ 'Content-Type: application/json', 'X-Note: no-store' ], false ],
+			'revalidation allowed' => [ [ 'Cache-Control: no-cache' ], false ],
+		];
+	}
+
+	/**
 	 * Visitor types.
 	 *
 	 * @return array

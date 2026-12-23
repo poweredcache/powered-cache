@@ -242,6 +242,13 @@ function powered_cache_page_buffer( $buffer, $flags ) {
 		return $buffer;
 	}
 
+	// Don't cache private REST API responses, like the WooCommerce cart of a guest
+	if ( defined( 'REST_REQUEST' ) && REST_REQUEST && powered_cache_has_private_header( headers_list() ) ) {
+		powered_cache_add_cache_miss_header( "REST API response is marked as private" );
+
+		return $buffer;
+	}
+
 	// Don't cache password protected posts
 	if ( ! empty( $post->post_password ) ) {
 		powered_cache_add_cache_miss_header( "Password protected posts are not cached" );
@@ -584,6 +591,17 @@ function powered_cache_can_store_for_current_user() {
 	}
 
 	return $is_logged_in === $has_user_cache;
+}
+
+/**
+ * Whether the response headers forbid storing the response in a shared cache.
+ *
+ * @param array $headers Response headers as "Name: value" lines.
+ *
+ * @return bool
+ */
+function powered_cache_has_private_header( $headers ) {
+	return (bool) preg_grep( '/^Cache-Control:.*\b(no-store|private)\b/i', $headers );
 }
 
 
