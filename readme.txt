@@ -3,7 +3,7 @@ Contributors:  poweredcache, wphandle, skopco, m_uysl
 Tags: cache, web vitals, performance, page speed, optimize
 Requires at least:  6.5
 Tested up to:  7.2
-Stable tag:  4.1
+Stable tag:  4.1.1
 License: GPLv2 (or later)
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate link: https://poweredcache.com/donate/
@@ -172,6 +172,14 @@ Yes, it’s compatible with PHP 8+
 
 
 == Changelog ==
+
+= 4.1.1 (December 23, 2026) =
+- [Security] Fixed private responses being served from the page cache to other visitors. This affected Logged-in User Cache, authenticated REST API requests, and WooCommerce guest carts loaded through the REST API. Props [@kta1kri](https://github.com/kta1kri)
+- [Fixed] The homepage is now served from the page cache when permalinks don't end with a slash. Props [@dusta](https://github.com/dusta)
+- [Fixed] Response headers are now cached separately for each version of a page, such as Vary Cookies, mobile, and logged-in user copies. Props [@dusta](https://github.com/dusta)
+- [Changed] Logged-in User Cache keeps a separate copy for each login session instead of each username.
+- [Changed] REST API responses are no longer cached for logged-in users or when they are marked as private. Public REST API responses are still cached.
+- [Improved] The page cache is purged once when updating to this version.
 
 = 4.1 (December 04, 2026) =
 - [Added] Choose when full-cache preload runs. Start it automatically after a full purge, trigger it on demand, or schedule it daily in the site's timezone.
