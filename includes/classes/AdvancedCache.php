@@ -14,6 +14,7 @@ use const PoweredCache\Constants\POST_META_DISABLE_CACHE_KEY;
 use function PoweredCache\Utils\clean_page_cache_dir;
 use function PoweredCache\Utils\clean_site_cache_dir;
 use function PoweredCache\Utils\delete_page_cache;
+use function PoweredCache\Utils\delete_user_page_cache;
 use function PoweredCache\Utils\get_post_cache_urls;
 use function PoweredCache\Utils\get_post_related_urls;
 use const PoweredCache\Constants\PURGE_CACHE_PLUGIN_NOTICE_TRANSIENT;
@@ -101,6 +102,7 @@ class AdvancedCache {
 		add_action( 'create_term', array( $this, 'purge_on_term_change' ), 10, 3 );
 		add_action( 'edit_term', array( $this, 'purge_on_term_change' ), 10, 3 );
 		add_action( 'delete_term', array( $this, 'purge_on_term_change' ), 10, 3 );
+		add_action( 'clear_auth_cookie', array( $this, 'purge_user_cache_on_logout' ) );
 	}
 
 	/**
@@ -461,6 +463,29 @@ class AdvancedCache {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Delete the pages cached for the current login session when the user logs out or changes the password.
+	 *
+	 * @since 4.1.2
+	 */
+	public function purge_user_cache_on_logout() {
+		// The login page also clears cookies that aren't valid, don't scan the cache for those.
+		if ( empty( $this->settings['loggedin_user_cache'] ) || ! is_user_logged_in() ) {
+			return;
+		}
+
+		// Defined in the page cache drop-in
+		if ( ! function_exists( 'powered_cache_get_user_cookie' ) ) {
+			return;
+		}
+
+		$user_cookie = powered_cache_get_user_cookie();
+
+		if ( false !== $user_cookie ) {
+			delete_user_page_cache( $user_cookie );
+		}
 	}
 
 	/**

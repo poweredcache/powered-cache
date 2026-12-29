@@ -208,6 +208,76 @@ class PageCacheUserCache_Tests extends TestCase {
 	}
 
 	/**
+	 * Logging out deletes every copy of that session and nothing else.
+	 *
+	 * @dataProvider logout_requests
+	 * @param bool $user_cache Logged-in User Cache setting.
+	 * @param bool $logged_in Whether WordPress accepted the login.
+	 * @param bool $deleted Whether the copies of the session are deleted.
+	 */
+	public function test_logout_deletes_the_copies_of_the_session( $user_cache, $logged_in, $deleted ) {
+		require_once PROJECT . 'utils.php';
+		require_once PROJECT . 'classes/AdvancedCache.php';
+
+		$GLOBALS['powered_cache_vary_cookies'] = [ 'language' ];
+
+		$dir = sys_get_temp_dir() . '/powered-cache-logout-' . uniqid() . '/';
+		mkdir( $dir . 'example.org/board-minutes/only-boss', 0777, true );
+		mkdir( $dir . 'sub.example.org' );
+
+		$names   = function ( $cookies ) {
+			$_COOKIE = $cookies;
+			return [ powered_cache_index_file(), powered_cache_index_file( 'application/json' ), powered_cache_meta_file( powered_cache_index_file() ) ];
+		};
+		$boss    = [ 'wordpress_logged_in_abc' => self::COOKIE ];
+		$session = array_merge( $names( $boss ), $names( $boss + [ 'language' => 'fr' ] ) );
+		$others  = array_merge( $names( [] ), $names( [ 'wordpress_logged_in_abc' => 'boss|1893456000|othertoken|hmac' ] ) );
+
+		foreach ( [ 'example.org/', 'example.org/board-minutes/', 'sub.example.org/' ] as $path ) {
+			foreach ( array_merge( $session, $others ) as $name ) {
+				touch( $dir . $path . $name );
+			}
+		}
+		touch( $dir . 'example.org/board-minutes/only-boss/' . $session[0] );
+
+		\WP_Mock::userFunction( 'PoweredCache\Utils\get_page_cache_dir', [ 'return' => $dir ] );
+		\WP_Mock::userFunction( 'is_user_logged_in', [ 'return' => $logged_in ] );
+
+		$cache    = new AdvancedCache();
+		$settings = new \ReflectionProperty( AdvancedCache::class, 'settings' );
+		$settings->setAccessible( true );
+		$settings->setValue( $cache, [ 'loggedin_user_cache' => $user_cache ] );
+
+		$_COOKIE = $boss;
+		$cache->purge_user_cache_on_logout();
+
+		foreach ( [ 'example.org/', 'example.org/board-minutes/', 'sub.example.org/' ] as $path ) {
+			foreach ( $session as $name ) {
+				$this->assertSame( ! $deleted, file_exists( $dir . $path . $name ) );
+			}
+			foreach ( $others as $name ) {
+				$this->assertFileExists( $dir . $path . $name );
+			}
+		}
+		$this->assertSame( ! $deleted, is_dir( $dir . 'example.org/board-minutes/only-boss' ) );
+
+		\PoweredCache\Utils\remove_dir( $dir );
+	}
+
+	/**
+	 * Requests that clear the login cookies.
+	 *
+	 * @return array
+	 */
+	public function logout_requests() {
+		return [
+			'logout'                          => [ true, true, true ],
+			'invalid cookie on login page'    => [ true, false, false ],
+			'logout with the user cache off'  => [ false, true, false ],
+		];
+	}
+
+	/**
 	 * Response headers.
 	 *
 	 * @return array

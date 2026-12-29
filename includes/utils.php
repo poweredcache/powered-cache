@@ -805,6 +805,48 @@ function delete_page_cache( $url, $delete_subdirectories = false ) {
 
 
 /**
+ * Delete the page cache files of a login session
+ *
+ * The same login can be used on every site of the network, so the whole page cache is checked.
+ *
+ * @param string $user_cookie Logged-in cookie value, see powered_cache_get_user_cookie()
+ *
+ * @since 4.1.2
+ */
+function delete_user_page_cache( $user_cookie ) {
+	$path = get_page_cache_dir();
+
+	if ( ! is_dir( $path ) ) {
+		return;
+	}
+
+	$user_key   = '-user_' . sha1( $user_cookie );
+	$user_files = [];
+
+	// Other requests can delete directories during the scan, skip the missing ones
+	$files = new RecursiveIteratorIterator(
+		new RecursiveDirectoryIterator( $path, \FilesystemIterator::SKIP_DOTS ),
+		RecursiveIteratorIterator::LEAVES_ONLY,
+		RecursiveIteratorIterator::CATCH_GET_CHILD
+	);
+
+	foreach ( $files as $file ) {
+		if ( false !== strpos( $file->getFilename(), $user_key ) ) {
+			$user_files[] = $file->getPathname();
+		}
+	}
+
+	foreach ( $user_files as $file_path ) {
+		@unlink( $file_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+
+	foreach ( array_unique( array_map( 'dirname', $user_files ) ) as $dir ) {
+		@rmdir( $dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- fails unless the directory is empty
+	}
+}
+
+
+/**
  * Get cache location of given url
  *
  * @param string $url The url to retrieve path
