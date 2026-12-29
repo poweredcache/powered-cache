@@ -210,7 +210,9 @@ class Install_Tests extends TestCase {
 		\WP_Mock::userFunction( 'PoweredCache\Utils\clean_page_cache_dir', [ 'times' => $network_purges ] );
 
 		$upgrade = new \ReflectionMethod( Install::class, 'upgrade_411' );
-		$upgrade->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$upgrade->setAccessible( true );
+		}
 		$upgrade->invoke( new Install(), $current_version, $network_wide );
 
 		$this->assertConditionsMet();

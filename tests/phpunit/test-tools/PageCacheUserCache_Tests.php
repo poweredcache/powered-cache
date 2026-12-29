@@ -245,7 +245,9 @@ class PageCacheUserCache_Tests extends TestCase {
 
 		$cache    = new AdvancedCache();
 		$settings = new \ReflectionProperty( AdvancedCache::class, 'settings' );
-		$settings->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$settings->setAccessible( true );
+		}
 		$settings->setValue( $cache, [ 'loggedin_user_cache' => $user_cache ] );
 
 		$_COOKIE = $boss;
