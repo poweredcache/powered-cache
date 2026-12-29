@@ -146,6 +146,12 @@ if ( ! empty( $_COOKIE ) ) {
 		}
 	}
 
+	// WordPress ends the session at the expiration time, so stop serving the pages cached for it
+	if ( powered_cache_has_expired_user_cookie() ) {
+		powered_cache_add_cache_miss_header( "Expired login cookie" );
+		return;
+	}
+
 	// Skip caching if there are specific rejected cookies, regardless of logged-in status
 	if ( ! empty( $powered_cache_rejected_cookies ) ) {
 		$rejected_cookies = array_diff( $powered_cache_rejected_cookies, $wp_cookies, $comment_cookies, ['powered_cache_commented_posts'] );
@@ -593,6 +599,30 @@ function powered_cache_get_user_cookie() {
 	}
 
 	return $user_cookies ? implode( '|', $user_cookies ) : false;
+}
+
+/**
+ * Whether a logged-in cookie of the request is past its expiration time.
+ *
+ * The time can be trusted without verifying the cookie: changing it also changes the cache file name.
+ *
+ * @return bool
+ */
+function powered_cache_has_expired_user_cookie() {
+	foreach ( $_COOKIE as $c_key => $val ) {
+		if ( ! is_string( $val ) || false === strpos( $c_key, 'wordpress_logged_in_' ) ) {
+			continue;
+		}
+
+		// username|expiration|token|hmac
+		$cookie_parts = explode( '|', $val );
+
+		if ( 4 === count( $cookie_parts ) && (int) $cookie_parts[1] < time() ) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /**

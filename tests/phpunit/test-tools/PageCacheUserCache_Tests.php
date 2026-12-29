@@ -142,6 +142,39 @@ class PageCacheUserCache_Tests extends TestCase {
 	}
 
 	/**
+	 * Pages of an expired session are not served from the cache.
+	 *
+	 * @dataProvider login_cookies
+	 * @param array $cookies Request cookies.
+	 * @param bool  $expected Whether the login is expired.
+	 */
+	public function test_recognizes_expired_login_cookies( $cookies, $expected ) {
+		$_COOKIE = $cookies;
+
+		$this->assertSame( $expected, powered_cache_has_expired_user_cookie() );
+	}
+
+	/**
+	 * Login cookies.
+	 *
+	 * @return array
+	 */
+	public function login_cookies() {
+		$valid   = 'boss|' . ( time() + 3600 ) . '|sessiontoken|hmac';
+		$expired = 'boss|' . ( time() - 3600 ) . '|sessiontoken|hmac';
+
+		return [
+			'no cookie'                    => [ [], false ],
+			'valid login'                  => [ [ 'wordpress_logged_in_abc' => $valid ], false ],
+			'expired login'                => [ [ 'wordpress_logged_in_abc' => $expired ], true ],
+			'expired login after a valid'  => [ [ 'wordpress_logged_in_x' => $valid, 'wordpress_logged_in_abc' => $expired ], true ],
+			'custom cookie format'         => [ [ 'wordpress_logged_in_abc' => 'custom-token' ], false ],
+			'array cookie'                 => [ [ 'wordpress_logged_in_abc' => [ $expired ] ], false ],
+			'expired value, other cookie'  => [ [ 'something_else' => $expired ], false ],
+		];
+	}
+
+	/**
 	 * Pages are stored only when the cache file belongs to the visitor WordPress recognized.
 	 *
 	 * @dataProvider visitors
