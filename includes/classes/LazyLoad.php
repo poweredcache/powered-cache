@@ -358,7 +358,8 @@ class LazyLoad {
 		$search  = array();
 		$replace = array();
 
-		foreach ( $matches[0] as $img_html ) {
+		// str_replace() swaps every copy of a tag at once. A repeated search would also rewrite the noscript copies.
+		foreach ( array_unique( $matches[0] ) as $img_html ) {
 			if ( self::is_excluded( $img_html ) ) {
 				continue;
 			}
@@ -464,7 +465,8 @@ class LazyLoad {
 		$search  = array();
 		$replace = array();
 
-		foreach ( $matches[0] as $iframe_html ) {
+		// str_replace() swaps every copy of a tag at once. A repeated search would also rewrite the noscript copies.
+		foreach ( array_unique( $matches[0] ) as $iframe_html ) {
 
 			if ( self::is_excluded( $iframe_html ) ) {
 				continue;
