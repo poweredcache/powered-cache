@@ -127,6 +127,28 @@ class LazyLoad_Tests extends TestCase {
 	}
 
 	/**
+	 * Identical images are replaced once, so the noscript copies stay untouched.
+	 */
+	public function test_filter_images_replaces_identical_images_once(): void {
+		$img = '<img src="https://example.test/star.png" alt="">';
+
+		$filtered = LazyLoad::filter_images( str_repeat( $img, 3 ) );
+
+		$this->assertSame( str_repeat( LazyLoad::filter_images( $img ), 3 ), $filtered );
+	}
+
+	/**
+	 * Identical iframes are replaced once, so the noscript copies stay untouched.
+	 */
+	public function test_filter_iframes_replaces_identical_iframes_once(): void {
+		$iframe = '<iframe src="https://example.test/map"></iframe>';
+
+		$filtered = LazyLoad::filter_iframes( str_repeat( $iframe, 3 ) );
+
+		$this->assertSame( str_repeat( LazyLoad::filter_iframes( $iframe ), 3 ), $filtered );
+	}
+
+	/**
 	 * It replaces YouTube iframes with lightweight thumbnails.
 	 */
 	public function test_replace_youtube_iframe_with_thumbnail(): void {
